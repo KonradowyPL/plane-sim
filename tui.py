@@ -20,10 +20,9 @@ class Line(Formatter):
         self.string = string
 
     def get_value(self, key, args, kwargs):
-        try:
-            return super().get_value(key, args, kwargs)
-        except (KeyError, IndexError):
+        if key == "action":
             return key
+        return super().get_value(key, args, kwargs)
 
     def format_field(self, value, format_spec):
         text = str(value)
@@ -42,9 +41,9 @@ class Line(Formatter):
                 return "[" + FIELD + "*" + BACKGROUND + "]"
             else:
                 return "[" + FIELD + " " + BACKGROUND + "]"
-        if format_spec.startswith("button"):
+        if value == "action":
             _, name = format_spec.split(":")
-            return "<" + FIELD + text + BACKGROUND + ">"
+            return "<" + FIELD + name + BACKGROUND + ">"
 
         return super().format_field(value, format_spec)
 
@@ -73,13 +72,13 @@ class Line(Formatter):
             if formatSpec == "checkbox":
                 fields.append(((line, acc + 1), -1, "checkbox", fieldName))
                 acc += 3
-            if formatSpec and formatSpec.startswith("button"):
+            if fieldName == "action" and formatSpec:
                 fields.append(
                     (
                         (line, acc + 1),
                         -1,
                         "button",
-                        formatSpec.split(":", 1)[-1],
+                        formatSpec.split(":", 1)[0],
                     )
                 )
                 acc += 2 + len(fieldName or "")
@@ -87,8 +86,6 @@ class Line(Formatter):
                 i = int(formatSpec) if formatSpec and formatSpec.isdecimal() else 0
                 acc += i
         return fields
-
-
 
 
 class TUI:
@@ -108,7 +105,7 @@ class TUI:
         for i, line in enumerate(self.lines):
             self.fields.extend(line.getFields(i))
         self.data = data
-        self.data['action'] = None
+        self.data["action"] = None
         self.focusField(0)
         self.buttonCallback = buttonCallb
 
@@ -119,7 +116,7 @@ class TUI:
         self.render()
         self.putCursor()
 
-        while self.data['action'] != 'submit':
+        while self.data["action"] != "submit":
             # restore cursor
             sys.stdout.write("\x1b8\x1b[u")
             char = utils.getChar()
@@ -135,7 +132,7 @@ class TUI:
         sys.stdout.write("\x1b[0J")
 
         return self.data
-        
+
     def focusField(self, index):
         if index < 0 or index >= len(self.fields):
             return
@@ -186,7 +183,6 @@ class TUI:
         if self.buttonCallback and self.currentField != "submit":
             self.buttonCallback(self, self.currentField, self.data)
 
-
     def selectionInput(self, char):
         if self.fieldType == "radio":
             key, val = self.currentField.split(":")
@@ -231,7 +227,8 @@ class TUI:
 
 
 def buttonCallb(_, __, data):
-    data['number'] += 1
+    data["number"] += 1
+
 
 res = TUI(
     [
@@ -248,8 +245,8 @@ res = TUI(
         "{c1:checkbox} Opcja 1 {c1}",
         "{c2:checkbox} Opcja 2 {c2}",
         "{c3:checkbox} Opcja 3 {c3}",
-        "{Button text2:button:ctx}",
-        "{Button text:button:submit}",
+        "{action:ctx:Button Text}",
+        "{action:submit:Zatwierdź}",
     ],
     {
         "name": "",
@@ -260,6 +257,6 @@ res = TUI(
         "c2": False,
         "c3": False,
     },
-    buttonCallb=buttonCallb
+    buttonCallb=buttonCallb,
 ).display()
 print(res)

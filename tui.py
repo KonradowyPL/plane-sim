@@ -87,11 +87,23 @@ class Line(Formatter):
                 acc += i
         return fields
 
+    def getDependencies(self) -> set[str]:
+        dependencies = set()
+        for literalText, fieldName, formatSpec, conversion in self.parse(self.string):
+            if fieldName == "action" and formatSpec:
+                dependencies.add(formatSpec.split(":", 1)[0])
+            elif fieldName:
+                dependencies.add(fieldName)
+
+        return dependencies
+
 
 class TUI:
     lines: list[Line]
     fields: list[tuple[tuple[int, int], int, str, str]] = []
     data: dict = {}
+    dependencies: dict = {}
+    dirty: set = set()
 
     currentFieldIndex: int
     currentField: str
@@ -104,6 +116,11 @@ class TUI:
         self.lines = [Line(line) for line in lines]
         for i, line in enumerate(self.lines):
             self.fields.extend(line.getFields(i))
+            for dep in line.getDependencies():
+                if dep not in self.dependencies:
+                    self.dependencies[dep] = []
+                self.dependencies[dep].append(i)
+
         self.data = data
         self.data["action"] = None
         self.focusField(0)
@@ -113,8 +130,9 @@ class TUI:
     def display(self):
         # store cursor pos:
         sys.stdout.write("\x1b7\x1b[u")
+        sys.stdout.write("\x1b[0J")
         self.data.update({"char": "-", "random": randint(0, 100)})
-        self.render()
+        self.renderAll()
         self.putCursor()
 
         while self.data["action"] != "submit":
@@ -181,6 +199,7 @@ class TUI:
 
     def buttonHandler(self, char):
         self.data["action"] = self.currentField
+
         if self.buttonCallback and self.currentField != "submit":
             self.buttonCallback(self, self.currentField, self.data)
 
@@ -188,9 +207,11 @@ class TUI:
         if self.fieldType == "radio":
             key, val = self.currentField.split(":")
             self.data[key] = val
+            self.dirty.add(key)
 
         if self.fieldType == "checkbox":
             self.data[self.currentField] = not self.data[self.currentField]
+            self.dirty.add(self.currentField)
 
         if self.editCallb:
             self.editCallb(self, self.currentField)
@@ -205,9 +226,10 @@ class TUI:
         elif char == utils.Key.BACKSPACE and self.inFieldPos != 0:
             string = string[: self.inFieldPos - 1] + string[self.inFieldPos :]
             self.inFieldPos -= 1
+            self.dirty.add(self.currentField)
         elif char == utils.Key.DELETE:
             string = string[: self.inFieldPos] + string[self.inFieldPos + 1 :]
-
+            self.dirty.add(self.currentField)
         elif self.filterChar(char):
             return
         else:
@@ -215,6 +237,7 @@ class TUI:
                 return
             string = string[: self.inFieldPos] + char + string[self.inFieldPos :]
             self.inFieldPos += 1
+            self.dirty.add(self.currentField)
 
         self.data[self.currentField] = string
         self.inFieldPos = max(self.inFieldPos, 0)
@@ -228,13 +251,31 @@ class TUI:
         if self.editCallb:
             self.editCallb(self, self.currentField)
 
-    def render(self):
+    def renderAll(self):
         buffer = ""
         for line in self.lines:
             buffer += line.run(self.data)
 
         sys.stdout.write(buffer)
         sys.stdout.flush()
+
+    def render(self):
+        toRender = set()
+        for val in self.dirty:
+            toRender.update(self.dependencies[val])
+        self.dirty.clear()
+        toRender = sorted(list(toRender))
+        buffer = ""
+        prev = 0
+        for lineNumber in toRender:
+            line = self.lines[lineNumber]
+            buffer += "\n" * (lineNumber - prev)
+            buffer += line.run(self.data)
+            prev = lineNumber + 1
+
+        sys.stdout.write(buffer)
+        sys.stdout.flush()
+        # print(toRender)
 
 
 def buttonCallb(_, __, data):

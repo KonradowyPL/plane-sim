@@ -100,7 +100,7 @@ class TUI:
     maxFieldLen: int
     fieldType: str
 
-    def __init__(self, lines: list[str], data: dict, buttonCallb=None):
+    def __init__(self, lines: list[str], data: dict, buttonCallb=None, editCallb=None):
         self.lines = [Line(line) for line in lines]
         for i, line in enumerate(self.lines):
             self.fields.extend(line.getFields(i))
@@ -108,6 +108,7 @@ class TUI:
         self.data["action"] = None
         self.focusField(0)
         self.buttonCallback = buttonCallb
+        self.editCallb = editCallb
 
     def display(self):
         # store cursor pos:
@@ -191,6 +192,9 @@ class TUI:
         if self.fieldType == "checkbox":
             self.data[self.currentField] = not self.data[self.currentField]
 
+        if self.editCallb:
+            self.editCallb(self, self.currentField)
+
     def textInput(self, char):
         string = self.data[self.currentField]
 
@@ -217,6 +221,13 @@ class TUI:
         self.inFieldPos = min(self.inFieldPos, len(string))
         self.inFieldPos = min(self.inFieldPos, self.maxFieldLen)
 
+        # prevent illegal numbers
+        if self.fieldType == "number" and len(string) > 0:
+            self.data[self.currentField] = string[0] + string[1:].replace("-", "")
+
+        if self.editCallb:
+            self.editCallb(self, self.currentField)
+
     def render(self):
         buffer = ""
         for line in self.lines:
@@ -230,10 +241,15 @@ def buttonCallb(_, __, data):
     data["number"] += 1
 
 
+def editCallb(c, name):
+    if name == "test":
+        c.data["mult"] = 2 * c.data["test"]
+
+
 res = TUI(
     [
         "Name: {name:input:text:20}, value: {name}",
-        "Name: {test:input:number:20}, value: {name}",
+        "Name: {test:input:number:20}, value: {mult}",
         "Name: {name:input:text:20}, value: {name}",
         "{sel:radio:1} Opcja 1",
         "{sel:radio:2} Opcja 2",
@@ -256,7 +272,9 @@ res = TUI(
         "c1": False,
         "c2": False,
         "c3": False,
+        "mult": 0,
     },
     buttonCallb=buttonCallb,
+    editCallb=editCallb,
 ).display()
 print(res)

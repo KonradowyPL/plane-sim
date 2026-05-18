@@ -90,11 +90,14 @@ class TUI:
                 self.inFieldPos,
                 min(self.maxFieldLen - 1, len(self.data[self.currentField])),
             )
-            
+
         elif char == utils.Key.DELETE:
             string = self.data[self.currentField]
-            string = string[: self.inFieldPos] + string[self.inFieldPos + 1:]
+            string = string[: self.inFieldPos] + string[self.inFieldPos + 1 :]
             self.data[self.currentField] = string
+        # don't allow non printable characters
+        elif len(char) != 1 or not char.isprintable():
+            return
         else:
             string = self.data[self.currentField]
             if len(string) >= self.maxFieldLen:

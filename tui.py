@@ -2,8 +2,8 @@ from __future__ import annotations
 from string import Formatter
 from dataclasses import dataclass
 import sys
+import shutil
 import utils
-import copy
 import copy
 
 
@@ -83,10 +83,10 @@ class Line(Formatter):
 
             if formatSpec.startswith("radio:"):
                 option = formatSpec.split(":", 1)[1]
-                cursor += 3
                 fields.append(
                     FieldInfo((line, cursor + 1), -1, "radio", f"{fieldName}:{option}")
                 )
+                cursor += 3
                 continue
 
             if formatSpec == "checkbox":
@@ -199,6 +199,8 @@ class TUI:
         self.currentFieldIndex = 0
         self.currentFieldInfo = self.fields[0]
         self.inFieldPos = 0
+        self.scrollIndex = 0
+        self._prevScrollIndex = 0
 
         self.focusField(0)
 
@@ -215,7 +217,7 @@ class TUI:
             char = utils.getChar()
 
             self.handleInput(char)
-
+            self.scroll()
             self.render()
             self.putCursor()
 
@@ -239,11 +241,11 @@ class TUI:
 
     def putCursor(self):
         line, column = self.currentFieldInfo.position
-
+        position = line - self.scrollIndex
         self._restoreCursor()
 
-        if line > 0:
-            sys.stdout.write(f"\x1b[{line}B")
+        if position > 0:
+            sys.stdout.write(f"\x1b[{position}B")
 
         sys.stdout.write(f"\x1b[{column + self.inFieldPos}C")
         sys.stdout.flush()
@@ -335,8 +337,24 @@ class TUI:
 
         return True  # else: assume invalid
 
+    def scroll(self):
+        size = shutil.get_terminal_size().lines
+        cursorIndex = self.currentFieldInfo.position[0] - self.scrollIndex
+        if cursorIndex < 5:
+            self.scrollIndex -= 1
+        if cursorIndex > size - 5:
+            self.scrollIndex += 1
+        self.scrollIndex = max(self.scrollIndex, 0)
+        self.scrollIndex = min(self.scrollIndex, len(self.lines) - size)
+
     def render(self, force: bool = False):
-        output = "\n".join(line.display(self.data, force) for line in self.lines)
+        size = shutil.get_terminal_size().lines
+        if self.scrollIndex != self._prevScrollIndex:
+            force = True  # scrolling happened: force rendering everything
+        renderRange = self.lines[self.scrollIndex : self.scrollIndex + size]
+        output = "\n".join(line.display(self.data, force) for line in renderRange)
+
+        self._prevScrollIndex = self.scrollIndex
 
         sys.stdout.write(output)
         sys.stdout.flush()

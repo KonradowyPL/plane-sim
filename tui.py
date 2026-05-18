@@ -1,10 +1,10 @@
-from random import randint
+from __future__ import annotations
 from string import Formatter
+from dataclasses import dataclass
 import sys
 import utils
 import copy
-
-# TUI == terminal user interface
+import copy
 
 
 # BACKGROUND = "\x1b[0;44m"
@@ -14,15 +14,20 @@ RESET = "\x1b[0m"
 ERASE = "\x1b[2K"
 
 
-class Line(Formatter):
-    string: str
-    depencencies: set[str]
-    prevData: dict
+@dataclass(slots=True)
+class FieldInfo:
+    position: tuple[int, int]
+    width: int
+    kind: str
+    name: str
 
-    def __init__(self, string):
-        self.string = string
-        self.depencencies = self.getDependencies()
-        self.prevData = {}
+
+class Line(Formatter):
+    def __init__(self, template: str):
+        super().__init__()
+        self.template = template
+        self.dependencies = self._collectDependencies()
+        self.prevData: dict = {}
 
     def get_value(self, key, args, kwargs):
         if key == "action":
@@ -31,289 +36,319 @@ class Line(Formatter):
 
     def format_field(self, value, format_spec):
         text = str(value)
-        if format_spec.startswith("input"):
-            _, mode, maxLen = format_spec.split(":")
-            suffix = max(0, int(maxLen) - len(text))
-            return FIELD + text[: int(maxLen)] + " " * suffix + BACKGROUND
-        if format_spec.startswith("radio"):
-            _, name = format_spec.split(":")
-            if value == name:
-                return "(" + FIELD + "*" + BACKGROUND + ")"
-            else:
-                return "(" + FIELD + " " + BACKGROUND + ")"
+
+        if format_spec.startswith("input:"):
+            return self._formatInput(text, format_spec)
+
+        if format_spec.startswith("radio:"):
+            return self._formatRadio(value, format_spec)
+
         if format_spec == "checkbox":
-            if value:
-                return "[" + FIELD + "*" + BACKGROUND + "]"
-            else:
-                return "[" + FIELD + " " + BACKGROUND + "]"
+            return self._formatCheckbox(bool(value))
+
         if value == "action":
-            _, name = format_spec.split(":")
-            return "<" + FIELD + name + BACKGROUND + ">"
+            return self._formatButton(format_spec)
 
         return super().format_field(value, format_spec)
 
-    def display(self, data, force: bool = False):
-        # check for changes
-        changes = force
-        if not force:
-            for field in self.depencencies:
-                if ":" in field:
-                    # radio support
-                    key, val = field.split(":", 1)
-                    if self.prevData.get(key) != data.get(key) and (
-                        self.prevData.get(key) == val or data.get(key) == val
-                    ):
-                        changes = True
-                        break
-                elif self.prevData.get(field) != data.get(field):
-                    changes = True
-                    break
+    def display(self, data: dict, force: bool = False) -> str:
+        changed = force or self._hasChanges(data)
         self.prevData = copy.copy(data)
-        if changes:
-            return self.render(data)
-        else:
-            return "\n"
 
-    def render(self, data):
-        return ERASE + BACKGROUND + self.format(self.string, **data) + "\n" + RESET
+        if not changed:
+            return ""
 
-    def getFields(self, line) -> list[tuple[tuple[int, int], int, str, str]]:
-        fields = []
-        acc = 0
-        for literalText, fieldName, formatSpec, conversion in self.parse(self.string):
-            acc += len(literalText)
-            if formatSpec and formatSpec.startswith("input"):
+        return self.render(data)
+
+    def render(self, data: dict) -> str:
+        rendered = self.format(self.template, **data)
+        return f"{ERASE}{BACKGROUND}{rendered}{RESET}"
+
+    def getFields(self, line: int) -> list[FieldInfo]:
+        fields: list[FieldInfo] = []
+        cursor = 0
+
+        for literalText, fieldName, formatSpec, _ in self.parse(self.template):
+            cursor += len(literalText)
+
+            if not formatSpec or not fieldName:
+                continue
+
+            if formatSpec.startswith("input:"):
                 _, mode, maxLen = formatSpec.split(":")
-                fields.append(((line, acc), int(maxLen), mode, fieldName))
-                acc += int(maxLen)
-            if formatSpec and formatSpec.startswith("radio"):
+                width = int(maxLen)
+                fields.append(FieldInfo((line, cursor), width, mode, fieldName))
+                cursor += width
+                continue
+
+            if formatSpec.startswith("radio:"):
+                option = formatSpec.split(":", 1)[1]
+                cursor += 3
                 fields.append(
-                    (
-                        (line, acc + 1),
-                        -1,
-                        "radio",
-                        str(fieldName) + ":" + formatSpec.split(":", 1)[-1],
-                    )
+                    FieldInfo((line, cursor + 1), -1, "radio", f"{fieldName}:{option}")
                 )
-                acc += 3
+                continue
+
             if formatSpec == "checkbox":
-                fields.append(((line, acc + 1), -1, "checkbox", fieldName))
-                acc += 3
-            if fieldName == "action" and formatSpec:
+                fields.append(FieldInfo((line, cursor + 1), -1, "checkbox", fieldName))
+                cursor += 3
+                continue
+
+            if fieldName == "action":
                 fields.append(
-                    (
-                        (line, acc + 1),
-                        -1,
-                        "button",
-                        formatSpec.split(":", 1)[0],
+                    FieldInfo(
+                        (line, cursor + 1), -1, "button", formatSpec.split(":", 1)[0]
                     )
                 )
-                acc += 2 + len(fieldName or "")
-            else:
-                i = int(formatSpec) if formatSpec and formatSpec.isdecimal() else 0
-                acc += i
+                cursor += 2 + len(formatSpec)
+                continue
+
+            if formatSpec.isdecimal():
+                cursor += int(formatSpec)
+
         return fields
 
-    def getDependencies(self) -> set[str]:
-        dependencies = set()
-        for literalText, fieldName, formatSpec, conversion in self.parse(self.string):
-            if formatSpec and formatSpec.startswith("radio"):
-                dependencies.add(str(fieldName) + ":" + formatSpec.split(":", 1)[-1])
-            elif fieldName:
+    def _formatInput(self, text: str, formatSpec: str) -> str:
+        _, _, maxLen = formatSpec.split(":")
+        width = int(maxLen)
+
+        padded = text[:width].ljust(width)
+        return f"{FIELD}{padded}{BACKGROUND}"
+
+    def _formatRadio(self, value, formatSpec: str) -> str:
+        option = formatSpec.split(":", 1)[1]
+        marker = "*" if value == option else " "
+        return f"({FIELD}{marker}{BACKGROUND})"
+
+    def _formatCheckbox(self, checked: bool) -> str:
+        marker = "*" if checked else " "
+        return f"[{FIELD}{marker}{BACKGROUND}]"
+
+    def _formatButton(self, formatSpec: str) -> str:
+        _, label = formatSpec.split(":", 1)
+        return f"<{FIELD}{label}{BACKGROUND}>"
+
+    def _hasChanges(self, data: dict) -> bool:
+        for dependency in self.dependencies:
+            if ":" in dependency:
+                key, value = dependency.split(":", 1)
+
+                prev = self.prevData.get(key)
+                curr = data.get(key)
+
+                if prev != curr and (prev == value or curr == value):
+                    return True
+
+                continue
+
+            if self.prevData.get(dependency) != data.get(dependency):
+                return True
+
+        return False
+
+    def _collectDependencies(self) -> set[str]:
+        dependencies: set[str] = set()
+
+        for _, fieldName, formatSpec, _ in self.parse(self.template):
+            if not fieldName:
+                continue
+
+            if formatSpec and formatSpec.startswith("radio:"):
+                option = formatSpec.split(":", 1)[1]
+                dependencies.add(f"{fieldName}:{option}")
+            else:
                 dependencies.add(fieldName)
 
         return dependencies
 
 
 class TUI:
-    lines: list[Line]
-    fields: list[tuple[tuple[int, int], int, str, str]] = []
-    data: dict = {}
+    # TUI == terminal user interface
+    # lines: list of lines in f-string format
+    # {variable:input:text:20} - where 20 is maximum len
+    # {variable:input:number:20} - where 20 is maximum len
+    # {variable:radio:name} - radio button
+    # {variable:checkbox} - checkbox button
+    # {action:actionName:Button Text} - creates button actionName is the value reported in button callbacks
+    # {action:submit:Submit} - at least one action:submit is required per form
+    # data: dict[str -> any]. Although any is allowed, field placeholders have to be string
+    # buttonCallback: called when pressing a button
+    # buttonCallback(self : TUI, action : str, data : dict)
+    # editCallback: called when any input is changed
+    # editCallback(self : TUI, fieldName : str, data : dict)
 
-    currentFieldIndex: int
-    currentField: str
-    inFieldPos: int
-    fieldPos: tuple[int, int]  # (line, char)
-    maxFieldLen: int
-    fieldType: str
-
-    def __init__(self, lines: list[str], data: dict, buttonCallb=None, editCallb=None):
+    def __init__(
+        self, lines: list[str], data: dict, buttonCallback=None, editCallback=None
+    ):
         self.lines = [Line(line) for line in lines]
-        for i, line in enumerate(self.lines):
-            self.fields.extend(line.getFields(i))
 
-        self.data = data
-        self.data["action"] = None
+        self.fields: list[FieldInfo] = [
+            field
+            for lineIndex, line in enumerate(self.lines)
+            for field in line.getFields(lineIndex)
+        ]
+
+        self.data = {
+            **data,
+            "action": None,
+        }
+
+        self.buttonCallback = buttonCallback
+        self.editCallback = editCallback
+
+        self.currentFieldIndex = 0
+        self.currentFieldInfo = self.fields[0]
+        self.inFieldPos = 0
+
         self.focusField(0)
-        self.buttonCallback = buttonCallb
-        self.editCallb = editCallb
 
-    def display(self):
-        # store cursor pos:
-        sys.stdout.write("\x1b7\x1b[u")
+    def display(self) -> dict:
+        self._saveCursor()
         sys.stdout.write("\x1b[0J")
-        self.data.update({"char": "-", "random": randint(0, 100)})
+
         self.render(force=True)
         self.putCursor()
 
         while self.data["action"] != "submit":
-            # restore cursor
-            sys.stdout.write("\x1b8\x1b[u")
+            self._restoreCursor()
+
             char = utils.getChar()
+
             self.handleInput(char)
-            self.data.update({"char": str(self.fieldPos), "random": randint(0, 100)})
+
             self.render()
             self.putCursor()
 
-        # cleanup
-        # restore cursor
-        sys.stdout.write("\x1b8\x1b[u")
-        # clear til end of screen
+        self._restoreCursor()
         sys.stdout.write("\x1b[0J")
 
         return self.data
 
-    def focusField(self, index):
-        if index < 0 or index >= len(self.fields):
+    def focusField(self, index: int):
+        if not (0 <= index < len(self.fields)):
             return
-        dat = self.fields[index]
+
         self.currentFieldIndex = index
-        self.fieldPos = dat[0]
-        self.maxFieldLen = dat[1]
-        self.fieldType = dat[2]
-        self.currentField = dat[3]
-        self.inFieldPos = (
-            len(self.data[self.currentField])
-            if self.fieldType in ("text", "number")
-            else 0
-        )
+        self.currentFieldInfo = self.fields[index]
+
+        if self.currentFieldInfo.kind in ("text", "number"):
+            current = self.data.get(self.currentFieldInfo.name, "")
+            self.inFieldPos = len(current)
+        else:
+            self.inFieldPos = 0
 
     def putCursor(self):
-        # restore cursor
-        sys.stdout.write("\x1b8\x1b[u")
-        # move down
-        if self.fieldPos[0] > 0:
-            sys.stdout.write(f"\x1b[{self.fieldPos[0]}B")
-        # move left
-        sys.stdout.write(f"\x1b[{self.fieldPos[1] + self.inFieldPos}C")
+        line, column = self.currentFieldInfo.position
 
+        self._restoreCursor()
+
+        if line > 0:
+            sys.stdout.write(f"\x1b[{line}B")
+
+        sys.stdout.write(f"\x1b[{column + self.inFieldPos}C")
         sys.stdout.flush()
 
-    def handleInput(self, char):
+    def handleInput(self, char: str):
         if char == utils.Key.UP:
-            self.focusField(self.currentFieldIndex - 1)
-        elif char == utils.Key.DOWN or (len(char) == 1 and ord(char) == 13):
-            self.focusField(self.currentFieldIndex + 1)
-        elif self.fieldType in ("text", "number"):
-            self.textInput(char)
-        elif self.fieldType in ("radio", "checkbox"):
-            self.selectionInput(char)
-        elif self.fieldType == "button":
-            self.buttonHandler(char)
+            return self.focusField(self.currentFieldIndex - 1)
+        elif char in (utils.Key.DOWN, "\r"):
+            return self.focusField(self.currentFieldIndex + 1)
 
-    def filterChar(self, char: str) -> bool:
-        if self.fieldType == "text":
-            return len(char) != 1 or not char.isprintable()
-        elif self.fieldType == "number":
-            return not char.isdecimal() and not (self.inFieldPos == 0 and char == "-")
-        return True
+        fieldType = self.currentFieldInfo.kind
 
-    def buttonHandler(self, char):
-        self.data["action"] = self.currentField
+        if fieldType in ("text", "number"):
+            self.handleTextInput(char)
+        elif fieldType in ("radio", "checkbox"):
+            self.handleSelectionInput()
+        elif fieldType == "button":
+            self.handleButton()
 
-        if self.buttonCallback and self.currentField != "submit":
-            self.buttonCallback(self, self.currentField, self.data)
+    def handleButton(self):
+        action = self.currentFieldInfo.name
+        self.data["action"] = action
 
-    def selectionInput(self, char):
-        if self.fieldType == "radio":
-            key, val = self.currentField.split(":")
-            self.data[key] = val
+        if self.buttonCallback and action != "submit":
+            self.buttonCallback(self, action, self.data)
 
-        if self.fieldType == "checkbox":
-            self.data[self.currentField] = not self.data[self.currentField]
+    def handleSelectionInput(self):
+        field = self.currentFieldInfo
 
-        if self.editCallb:
-            self.editCallb(self, self.currentField)
+        if field.kind == "radio":
+            key, value = field.name.split(":", 1)
+            self.data[key] = value
 
-    def textInput(self, char):
-        string = self.data[self.currentField]
+        elif field.kind == "checkbox":
+            self.data[field.name] = not self.data[field.name]
 
+        self._triggerEditCallback(field.name)
+
+    def handleTextInput(self, char: str):
+        field = self.currentFieldInfo
+        key = field.name
+
+        text = self.data[key]
+
+        # moving cursor
         if char == utils.Key.LEFT:
             self.inFieldPos -= 1
         elif char == utils.Key.RIGHT:
             self.inFieldPos += 1
-        elif char == utils.Key.BACKSPACE and self.inFieldPos != 0:
-            string = string[: self.inFieldPos - 1] + string[self.inFieldPos :]
-            self.inFieldPos -= 1
+
+        # deletion
+        elif char == utils.Key.BACKSPACE:
+            if self.inFieldPos > 0:
+                text = text[: self.inFieldPos - 1] + text[self.inFieldPos :]
+                self.inFieldPos -= 1
         elif char == utils.Key.DELETE:
-            string = string[: self.inFieldPos] + string[self.inFieldPos + 1 :]
-        elif self.filterChar(char):
+            text = text[: self.inFieldPos] + text[self.inFieldPos + 1 :]
+
+        elif self.isInvalidChar(char):
             return
         else:
-            if len(string) >= self.maxFieldLen:
+            if len(text) >= field.width:
                 return
-            string = string[: self.inFieldPos] + char + string[self.inFieldPos :]
+
+            text = text[: self.inFieldPos] + char + text[self.inFieldPos :]
             self.inFieldPos += 1
 
-        self.data[self.currentField] = string
-        self.inFieldPos = max(self.inFieldPos, 0)
-        self.inFieldPos = min(self.inFieldPos, len(string))
-        self.inFieldPos = min(self.inFieldPos, self.maxFieldLen)
+        # prevent from creating invalid numbers
+        if field.kind == "number" and text:
+            text = text[0] + text[1:].replace("-", "")
 
-        # prevent illegal numbers
-        if self.fieldType == "number" and len(string) > 0:
-            self.data[self.currentField] = string[0] + string[1:].replace("-", "")
+        self.data[key] = text
 
-        if self.editCallb:
-            self.editCallb(self, self.currentField)
+        self.inFieldPos = max(0, self.inFieldPos)
+        self.inFieldPos = min(self.inFieldPos, len(text))
+        self.inFieldPos = min(self.inFieldPos, field.width)
 
-    def render(self, force=False):
-        buffer = ""
-        for line in self.lines:
-            buffer += line.display(self.data, force)
+        self._triggerEditCallback(key)
 
-        sys.stdout.write(buffer)
+    def isInvalidChar(self, char: str) -> bool:
+        fieldType = self.currentFieldInfo.kind
+
+        if fieldType == "text":
+            return len(char) != 1 or not char.isprintable()
+
+        if fieldType == "number":
+            # allow typing minus sign as first char
+            return not char.isdecimal() and not (self.inFieldPos == 0 and char == "-")
+
+        return True  # else: assume invalid
+
+    def render(self, force: bool = False):
+        output = "\n".join(line.display(self.data, force) for line in self.lines)
+
+        sys.stdout.write(output)
         sys.stdout.flush()
 
+    def _triggerEditCallback(self, fieldName: str):
+        if self.editCallback:
+            self.editCallback(self, fieldName, self.data)
 
-def buttonCallb(_, __, data):
-    data["number"] += 1
+    @staticmethod
+    def _saveCursor():
+        sys.stdout.write("\x1b7\x1b[u")
 
-
-def editCallb(c, name):
-    if name == "test":
-        c.data["mult"] = 2 * c.data["test"]
-
-
-res = TUI(
-    [
-        "Name: {name:input:text:20}, value: {name}",
-        "Name: {test:input:number:20}, value: {mult}",
-        "Name: {name:input:text:20}, value: {name}",
-        "{sel:radio:1} Opcja 1",
-        "{sel:radio:2} Opcja 2",
-        "{sel:radio:3} Opcja 3, cośtam: {sel}",
-        "{sel:radio:4} Opcja 4",
-        "{sel:radio:5} Opcja 5",
-        "Pomocy! {number}",
-        "last char {char}, random: {random}",
-        "{c1:checkbox} Opcja 1 {c1}",
-        "{c2:checkbox} Opcja 2 {c2}",
-        "{c3:checkbox} Opcja 3 {c3}",
-        "{action:ctx:Button Text}",
-        "{action:submit:Zatwierdź}",
-    ],
-    {
-        "name": "",
-        "number": 2137,
-        "test": "127",
-        "sel": None,
-        "c1": False,
-        "c2": False,
-        "c3": False,
-        "mult": 0,
-    },
-    buttonCallb=buttonCallb,
-    editCallb=editCallb,
-).display()
-print(res)
+    @staticmethod
+    def _restoreCursor():
+        sys.stdout.write("\x1b8\x1b[u")

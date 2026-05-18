@@ -9,7 +9,7 @@ import utils
 BACKGROUND = "\x1b[0;44m"
 FIELD = "\x1b[0;47;1m"
 RESET = "\x1b[0m"
-
+ERASE = "\x1b[2K"
 
 class Line(Formatter):
     string: str
@@ -27,7 +27,7 @@ class Line(Formatter):
         return super().format_field(value, format_spec)
 
     def run(self, data):
-        return BACKGROUND + self.format(self.string, **data) + "\n" + RESET
+        return ERASE + BACKGROUND + self.format(self.string, **data) + "\n" + RESET
 
 
 class TUI:
@@ -69,43 +69,31 @@ class TUI:
         sys.stdout.flush()
 
     def handleInput(self, char):
+        string = self.data[self.currentField]
+
         if char == utils.Key.LEFT:
             self.inFieldPos -= 1
-            self.inFieldPos = max(self.inFieldPos, 0)
         elif char == utils.Key.RIGHT:
             self.inFieldPos += 1
-            self.inFieldPos = min(
-                self.inFieldPos,
-                min(self.maxFieldLen - 1, len(self.data[self.currentField])),
-            )
-        elif char == utils.Key.BACKSPACE:
-            if self.inFieldPos == 0:
-                return
-            string = self.data[self.currentField]
+        elif char == utils.Key.BACKSPACE and self.inFieldPos != 0:
             string = string[: self.inFieldPos - 1] + string[self.inFieldPos :]
-            self.data[self.currentField] = string
-
             self.inFieldPos -= 1
-            self.inFieldPos = min(
-                self.inFieldPos,
-                min(self.maxFieldLen - 1, len(self.data[self.currentField])),
-            )
-
         elif char == utils.Key.DELETE:
-            string = self.data[self.currentField]
             string = string[: self.inFieldPos] + string[self.inFieldPos + 1 :]
-            self.data[self.currentField] = string
+
         # don't allow non printable characters
         elif len(char) != 1 or not char.isprintable():
             return
         else:
-            string = self.data[self.currentField]
             if len(string) >= self.maxFieldLen:
                 return
             string = string[: self.inFieldPos] + char + string[self.inFieldPos :]
-            self.data[self.currentField] = string
             self.inFieldPos += 1
-            self.inFieldPos = min(self.inFieldPos, self.maxFieldLen - 1)
+
+        self.data[self.currentField] = string
+        self.inFieldPos = max(self.inFieldPos, 0)
+        self.inFieldPos = min(self.inFieldPos, len(string))
+        self.inFieldPos = min(self.inFieldPos, self.maxFieldLen)
 
     def render(self):
         buffer = ""
@@ -114,13 +102,6 @@ class TUI:
 
         sys.stdout.write(buffer)
         sys.stdout.flush()
-
-
-# formatter = Line("Name: {name:input:text:20}, value: {name}")
-
-
-# print(formatter.run({"name": "zupa", "number": 2}), end="")
-
 
 TUI(
     [

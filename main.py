@@ -17,6 +17,8 @@ class Airport:
     name: str
     index: int
     game: "Game"
+    # index -> number
+    passengers: dict[int, int]
 
     def __init__(self, game: "Game"):
         self.game = game
@@ -40,6 +42,7 @@ class Airport:
             self.y = y
             self.angle = random.randint(0, 360)
             self.index = len(game.airports)
+            self.passengers = {}
             self.name = f"Lotnisko costam {self.index}"
             self.game.airports.append(self)
             break
@@ -65,18 +68,22 @@ class Plane:
         print(f"jesteś na lotnisku {self.airport}")
         print("gdzie chcesz lecieć?")
         # sort by distance
-        airports = sorted(
-            self.game.airports, key=lambda a: distance((a.x, a.y), (self.x, self.y))
-        )
+        current = self.game.airports[self.airport]
+        f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
+        airports = sorted(f, key=lambda a: distance((a.x, a.y), (self.x, self.y)))
         for i, a in enumerate(airports):
-            print(f"{i}: {a.name} ({int(distance((a.x, a.y), (self.x, self.y)))} km)")
+            print(
+                f"{i}: {a.name} ({int(distance((a.x, a.y), (self.x, self.y)))} km), {current.passengers[a.index]} pasazerow"
+            )
 
         print(f"Masz {self.fuel} paliwa")
         newAirport = int(input(">>> "))
         self.airport = airports[newAirport].index
-        dst =  distance((airports[newAirport].x, airports[newAirport].y), (self.x, self.y))
-        self.fuel -= dst
-        if (self.fuel < 0):
+        fuelCost = distance(
+            (airports[newAirport].x, airports[newAirport].y), (self.x, self.y)
+        )
+        self.fuel -= fuelCost
+        if self.fuel < 0:
             print("zabrakło ci paliwa :(")
             exit(0)
         self.x = self.game.airports[self.airport].x
@@ -101,6 +108,14 @@ class Game:
         # spawn airports
         for i in range(self.num):
             Airport(self)
+        # create routes
+        for i in range(len(self.airports)):
+            ap = self.airports[i]
+            for _ in range(3):
+                goal = random.randint(0, len(self.airports))
+                if goal == ap.index:
+                    continue
+                ap.passengers[goal] = random.randint(10, 100)
 
 
 def main():

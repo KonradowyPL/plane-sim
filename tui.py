@@ -2,6 +2,7 @@ from random import randint
 from string import Formatter
 import sys
 import utils
+import copy
 
 # TUI == terminal user interface
 
@@ -15,9 +16,13 @@ ERASE = "\x1b[2K"
 
 class Line(Formatter):
     string: str
+    depencencies: set[str]
+    prevData: dict
 
     def __init__(self, string):
         self.string = string
+        self.depencencies = self.getDependencies()
+        self.prevData = {}
 
     def get_value(self, key, args, kwargs):
         if key == "action":
@@ -47,7 +52,29 @@ class Line(Formatter):
 
         return super().format_field(value, format_spec)
 
-    def run(self, data):
+    def display(self, data, force: bool = False):
+        # check for changes
+        changes = force
+        if not force:
+            for field in self.depencencies:
+                if ":" in field:
+                    # radio support
+                    key, val = field.split(":", 1)
+                    if self.prevData.get(key) != data.get(key) and (
+                        self.prevData.get(key) == val or data.get(key) == val
+                    ):
+                        changes = True
+                        break
+                elif self.prevData.get(field) != data.get(field):
+                    changes = True
+                    break
+        self.prevData = copy.copy(data)
+        if changes:
+            return self.render(data)
+        else:
+            return "\n"
+
+    def render(self, data):
         return ERASE + BACKGROUND + self.format(self.string, **data) + "\n" + RESET
 
     def getFields(self, line) -> list[tuple[tuple[int, int], int, str, str]]:
@@ -90,8 +117,8 @@ class Line(Formatter):
     def getDependencies(self) -> set[str]:
         dependencies = set()
         for literalText, fieldName, formatSpec, conversion in self.parse(self.string):
-            if fieldName == "action" and formatSpec:
-                dependencies.add(formatSpec.split(":", 1)[0])
+            if formatSpec and formatSpec.startswith("radio"):
+                dependencies.add(str(fieldName) + ":" + formatSpec.split(":", 1)[-1])
             elif fieldName:
                 dependencies.add(fieldName)
 
@@ -102,8 +129,6 @@ class TUI:
     lines: list[Line]
     fields: list[tuple[tuple[int, int], int, str, str]] = []
     data: dict = {}
-    dependencies: dict = {}
-    dirty: set = set()
 
     currentFieldIndex: int
     currentField: str
@@ -116,10 +141,6 @@ class TUI:
         self.lines = [Line(line) for line in lines]
         for i, line in enumerate(self.lines):
             self.fields.extend(line.getFields(i))
-            for dep in line.getDependencies():
-                if dep not in self.dependencies:
-                    self.dependencies[dep] = []
-                self.dependencies[dep].append(i)
 
         self.data = data
         self.data["action"] = None
@@ -132,7 +153,7 @@ class TUI:
         sys.stdout.write("\x1b7\x1b[u")
         sys.stdout.write("\x1b[0J")
         self.data.update({"char": "-", "random": randint(0, 100)})
-        self.renderAll()
+        self.render(force=True)
         self.putCursor()
 
         while self.data["action"] != "submit":
@@ -207,11 +228,9 @@ class TUI:
         if self.fieldType == "radio":
             key, val = self.currentField.split(":")
             self.data[key] = val
-            self.dirty.add(key)
 
         if self.fieldType == "checkbox":
             self.data[self.currentField] = not self.data[self.currentField]
-            self.dirty.add(self.currentField)
 
         if self.editCallb:
             self.editCallb(self, self.currentField)
@@ -226,10 +245,8 @@ class TUI:
         elif char == utils.Key.BACKSPACE and self.inFieldPos != 0:
             string = string[: self.inFieldPos - 1] + string[self.inFieldPos :]
             self.inFieldPos -= 1
-            self.dirty.add(self.currentField)
         elif char == utils.Key.DELETE:
             string = string[: self.inFieldPos] + string[self.inFieldPos + 1 :]
-            self.dirty.add(self.currentField)
         elif self.filterChar(char):
             return
         else:
@@ -237,7 +254,6 @@ class TUI:
                 return
             string = string[: self.inFieldPos] + char + string[self.inFieldPos :]
             self.inFieldPos += 1
-            self.dirty.add(self.currentField)
 
         self.data[self.currentField] = string
         self.inFieldPos = max(self.inFieldPos, 0)
@@ -251,31 +267,13 @@ class TUI:
         if self.editCallb:
             self.editCallb(self, self.currentField)
 
-    def renderAll(self):
+    def render(self, force=False):
         buffer = ""
         for line in self.lines:
-            buffer += line.run(self.data)
+            buffer += line.display(self.data, force)
 
         sys.stdout.write(buffer)
         sys.stdout.flush()
-
-    def render(self):
-        toRender = set()
-        for val in self.dirty:
-            toRender.update(self.dependencies[val])
-        self.dirty.clear()
-        toRender = sorted(list(toRender))
-        buffer = ""
-        prev = 0
-        for lineNumber in toRender:
-            line = self.lines[lineNumber]
-            buffer += "\n" * (lineNumber - prev)
-            buffer += line.run(self.data)
-            prev = lineNumber + 1
-
-        sys.stdout.write(buffer)
-        sys.stdout.flush()
-        # print(toRender)
 
 
 def buttonCallb(_, __, data):

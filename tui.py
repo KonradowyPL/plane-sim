@@ -191,6 +191,9 @@ class TUI:
         self.data = {
             **data,
             "action": None,
+            
+            # prepopulate with colors used in formatting
+            **utils.colors
         }
 
         self.buttonCallback = buttonCallback

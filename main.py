@@ -51,11 +51,13 @@ class Plane:
     angle: int
     game: "Game"
     airport: int
+    fuel: float
 
-    def __init__(self, x: int, y: int, angle: int, game, airport):
+    def __init__(self, x: int, y: int, angle: int, fuel: float, game, airport):
         self.x = x
         self.y = y
         self.angle = angle
+        self.fuel = fuel
         self.game = game
         self.airport = airport
 
@@ -68,8 +70,15 @@ class Plane:
         )
         for i, a in enumerate(airports):
             print(f"{i}: {a.name} ({int(distance((a.x, a.y), (self.x, self.y)))} km)")
+
+        print(f"Masz {self.fuel} paliwa")
         newAirport = int(input(">>> "))
         self.airport = airports[newAirport].index
+        dst =  distance((airports[newAirport].x, airports[newAirport].y), (self.x, self.y))
+        self.fuel -= dst
+        if (self.fuel < 0):
+            print("zabrakło ci paliwa :(")
+            exit(0)
         self.x = self.game.airports[self.airport].x
         self.y = self.game.airports[self.airport].y
         self.angle = self.game.airports[self.airport].angle
@@ -85,16 +94,17 @@ class Game:
     def __init__(self, num: int, mapSize: int):
         self.num = num
         self.mapSize = mapSize
-        self.player = Plane(0, 0, 0, self, 0)
+        self.player = Plane(0, 0, 0, 100, self, 0)
         self.generate()
 
     def generate(self):
+        # spawn airports
         for i in range(self.num):
             Airport(self)
 
 
 def main():
-    game = Game(100, 100)
+    game = Game(10, 100)
     while True:
         game.player.prompt()
 

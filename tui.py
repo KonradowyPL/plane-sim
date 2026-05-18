@@ -19,6 +19,12 @@ class Line(Formatter):
     def __init__(self, string):
         self.string = string
 
+    def get_value(self, key, args, kwargs):
+        try:
+            return super().get_value(key, args, kwargs)
+        except (KeyError, IndexError):
+            return key
+
     def format_field(self, value, format_spec):
         text = str(value)
         if format_spec.startswith("input"):
@@ -36,6 +42,9 @@ class Line(Formatter):
                 return "[" + FIELD + "*" + BACKGROUND + "]"
             else:
                 return "[" + FIELD + " " + BACKGROUND + "]"
+        if format_spec.startswith("button"):
+            _, name = format_spec.split(":")
+            return "<" + FIELD + text + BACKGROUND + ">"
 
         return super().format_field(value, format_spec)
 
@@ -64,10 +73,22 @@ class Line(Formatter):
             if formatSpec == "checkbox":
                 fields.append(((line, acc + 1), -1, "checkbox", fieldName))
                 acc += 3
+            if formatSpec and formatSpec.startswith("button"):
+                fields.append(
+                    (
+                        (line, acc + 1),
+                        -1,
+                        "button",
+                        formatSpec.split(":", 1)[-1],
+                    )
+                )
+                acc += 2 + len(fieldName or "")
             else:
                 i = int(formatSpec) if formatSpec and formatSpec.isdecimal() else 0
                 acc += i
         return fields
+
+
 
 
 class TUI:
@@ -82,13 +103,14 @@ class TUI:
     maxFieldLen: int
     fieldType: str
 
-    def __init__(self, lines: list[str], data: dict):
+    def __init__(self, lines: list[str], data: dict, buttonCallb=None):
         self.lines = [Line(line) for line in lines]
         for i, line in enumerate(self.lines):
             self.fields.extend(line.getFields(i))
-        print(self.fields)
         self.data = data
+        self.data['action'] = None
         self.focusField(0)
+        self.buttonCallback = buttonCallb
 
     def display(self):
         # store cursor pos:
@@ -97,7 +119,7 @@ class TUI:
         self.render()
         self.putCursor()
 
-        while True:
+        while self.data['action'] != 'submit':
             # restore cursor
             sys.stdout.write("\x1b8\x1b[u")
             char = utils.getChar()
@@ -106,6 +128,14 @@ class TUI:
             self.render()
             self.putCursor()
 
+        # cleanup
+        # restore cursor
+        sys.stdout.write("\x1b8\x1b[u")
+        # clear til end of screen
+        sys.stdout.write("\x1b[0J")
+
+        return self.data
+        
     def focusField(self, index):
         if index < 0 or index >= len(self.fields):
             return
@@ -141,6 +171,8 @@ class TUI:
             self.textInput(char)
         elif self.fieldType in ("radio", "checkbox"):
             self.selectionInput(char)
+        elif self.fieldType == "button":
+            self.buttonHandler(char)
 
     def filterChar(self, char: str) -> bool:
         if self.fieldType == "text":
@@ -148,6 +180,12 @@ class TUI:
         elif self.fieldType == "number":
             return not char.isdecimal() and not (self.inFieldPos == 0 and char == "-")
         return True
+
+    def buttonHandler(self, char):
+        self.data["action"] = self.currentField
+        if self.buttonCallback and self.currentField != "submit":
+            self.buttonCallback(self, self.currentField, self.data)
+
 
     def selectionInput(self, char):
         if self.fieldType == "radio":
@@ -192,7 +230,10 @@ class TUI:
         sys.stdout.flush()
 
 
-TUI(
+def buttonCallb(_, __, data):
+    data['number'] += 1
+
+res = TUI(
     [
         "Name: {name:input:text:20}, value: {name}",
         "Name: {test:input:number:20}, value: {name}",
@@ -207,6 +248,18 @@ TUI(
         "{c1:checkbox} Opcja 1 {c1}",
         "{c2:checkbox} Opcja 2 {c2}",
         "{c3:checkbox} Opcja 3 {c3}",
+        "{Button text2:button:ctx}",
+        "{Button text:button:submit}",
     ],
-    {"name": "", "number": 2137, "test": "127", "sel": None, "c1": False, "c2": False, "c3": False},
+    {
+        "name": "",
+        "number": 2137,
+        "test": "127",
+        "sel": None,
+        "c1": False,
+        "c2": False,
+        "c3": False,
+    },
+    buttonCallb=buttonCallb
 ).display()
+print(res)

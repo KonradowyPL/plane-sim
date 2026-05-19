@@ -1,5 +1,6 @@
 import math
 import random
+import tui
 
 AIRPORT_SIZE = 2
 
@@ -55,6 +56,8 @@ class Plane:
     game: "Game"
     airport: int
     fuel: float
+    # airport index -> people, money
+    passengers: dict[int, list[int]]
 
     def __init__(self, x: int, y: int, angle: int, fuel: float, game, airport):
         self.x = x
@@ -63,14 +66,31 @@ class Plane:
         self.fuel = fuel
         self.game = game
         self.airport = airport
+        self.passengers = {}
+
+    def buttonCallback(self, c: tui.TUI, action: str, data):
+        if action.startswith("take"):
+            _, ap = action.split("_")
+            ap = int(ap)
+            # take passengers
+            passengers = self.game.airports[self.airport].passengers.pop(ap)
+            money = 2137
+            if not self.passengers.get(ap):
+                self.passengers[ap] = [0, 0]
+            self.passengers[ap][0] += passengers
+            self.passengers[ap][1] += money
+
+            data["action"] = "submit"  # reload
 
     def prompt(self):
+        while True:
+            self.displayTUI()
+
+        return
         print(f"jesteś na lotnisku {self.airport}")
         print("gdzie chcesz lecieć?")
         # sort by distance
-        current = self.game.airports[self.airport]
-        f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
-        airports = sorted(f, key=lambda a: distance((a.x, a.y), (self.x, self.y)))
+
         for i, a in enumerate(airports):
             print(
                 f"{i}: {a.name} ({int(distance((a.x, a.y), (self.x, self.y)))} km), {current.passengers[a.index]} pasazerow"
@@ -89,6 +109,36 @@ class Plane:
         self.x = self.game.airports[self.airport].x
         self.y = self.game.airports[self.airport].y
         self.angle = self.game.airports[self.airport].angle
+
+    def displayTUI(self):
+        current = self.game.airports[self.airport]
+        f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
+        airports = sorted(f, key=lambda a: distance((a.x, a.y), (self.x, self.y)))
+
+        tui.TUI(
+            [
+                f"RUCH 2137:",
+                f"Witaj na lotnisku {self.game.airports[self.airport].name}!",
+                "Stan paliwa: {fuel}l",
+                "",
+                "Oczekujący pasażerowie z tego lotniska:",
+                *[
+                    f" - {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km), {current.passengers[airport.index]} oczekujących pasażerów "
+                    + f"{{action:take_{airport.index}:Zabierz}}"
+                    for airport in airports
+                ],
+                "",
+                "Pasażerowie na twoim pokładzie:",
+                *[
+                    f"{{dest:radio:{airport}}} {passenger} pasażerów na lotnisko {self.game.airports[airport].name} ({int(distance((self.game.airports[airport].x, self.game.airports[airport].y), (self.x, self.y)))} km)"
+                    for airport, (passenger, money) in self.passengers.items()
+                ],
+                "(Pusto)" if len(self.passengers) == 0 else "",
+                "{action:selAirport:Wybierz inne lotnisko}",
+            ],
+            {"fuel": int(self.fuel), "dest": None},
+            buttonCallback=self.buttonCallback,
+        ).display()
 
 
 class Game:

@@ -176,7 +176,6 @@ class TUI:
     # buttonCallback(self : TUI, action : str, data : dict)
     # editCallback: called when any input is changed
     # editCallback(self : TUI, fieldName : str, data : dict)
-
     def __init__(
         self, lines: list[str], data: dict, buttonCallback=None, editCallback=None
     ):
@@ -191,9 +190,8 @@ class TUI:
         self.data = {
             **data,
             "action": None,
-            
             # prepopulate with colors used in formatting
-            **utils.colors
+            **utils.colors,
         }
 
         self.buttonCallback = buttonCallback
@@ -347,8 +345,8 @@ class TUI:
             self.scrollIndex -= 1
         if cursorIndex > size - 5:
             self.scrollIndex += 1
-        self.scrollIndex = max(self.scrollIndex, 0)
         self.scrollIndex = min(self.scrollIndex, len(self.lines) - size)
+        self.scrollIndex = max(self.scrollIndex, 0)
 
     def render(self, force: bool = False):
         size = shutil.get_terminal_size().lines

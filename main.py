@@ -12,6 +12,10 @@ def distance(a: tuple[int, int], b: tuple[float, float]):
     return math.sqrt(dx * dx + dy * dy)
 
 
+def reward(people, distance):
+    return int(people * distance * 0.03)
+
+
 class Airport:
     x: int
     y: int
@@ -77,7 +81,8 @@ class Plane:
             ap = int(ap)
             # take passengers
             passengers = self.game.airports[self.airport].passengers.pop(ap)
-            money = 2137
+            other = self.game.airports[ap]
+            money = reward(passengers, distance((self.x, self.y), (other.x, other.y)))
             if not self.passengers.get(ap):
                 self.passengers[ap] = [0, 0]
             self.passengers[ap][0] += passengers
@@ -129,10 +134,12 @@ class Plane:
                 f"RUCH 2137:",
                 f"Witaj na lotnisku {self.game.airports[self.airport].name}!",
                 "Stan paliwa: {fuel}l",
+                "Piniondze: {money} PLN",
                 "",
                 "Oczekujący pasażerowie z tego lotniska:",
                 *[
                     f" - {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km), {current.passengers[airport.index]} oczekujących pasażerów "
+                    + f"{reward(current.passengers[airport.index], int(distance((airport.x, airport.y), (self.x, self.y))))} PLN"
                     + f"{{action:take_{airport.index}:Zabierz}}"
                     for airport in airports
                 ],
@@ -146,7 +153,7 @@ class Plane:
                 "{action:selAirport:Zobacz wszystkie lotniska} {dest}",
                 "{action:submit:LEĆ!}",
             ],
-            {"fuel": int(self.fuel), "dest": None, **data},
+            {"fuel": int(self.fuel), "dest": None, "money": self.money, **data},
             buttonCallback=self.buttonCallback,
         ).display()
 

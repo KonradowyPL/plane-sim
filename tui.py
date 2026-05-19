@@ -26,7 +26,14 @@ class FieldInfo:
 class Line(Formatter):
     def __init__(self, template: str):
         super().__init__()
-        self.template = template
+        if template.startswith("#"):
+            self.hash, self.template = template.split(" ", 1)
+            self.hash = self.hash[1:]
+
+        else:
+            self.hash = None
+            self.template = template
+
         self.dependencies = self._collectDependencies()
         self.prevData: dict = {}
 
@@ -34,6 +41,11 @@ class Line(Formatter):
         if key == "action":
             return key
         return super().get_value(key, args, kwargs)
+
+    def update(self, template: str):
+        self.template = template
+        self.dependencies = self._collectDependencies()
+        self.prevData: dict = {}
 
     def format_field(self, value, format_spec):
         text = str(value)
@@ -193,6 +205,8 @@ class TUI:
             # prepopulate with colors used in formatting
             **utils.colors,
         }
+
+        self.hash = {line.hash: line for line in self.lines if line.hash is not None}
 
         self.buttonCallback = buttonCallback
         self.editCallback = editCallback

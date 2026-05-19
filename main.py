@@ -131,7 +131,7 @@ class Plane:
 
         return tui.TUI(
             [
-                f"RUCH 2137:",
+                f"#zupa RUCH 2137:",
                 f"Witaj na lotnisku {self.game.airports[self.airport].name}!",
                 "Stan paliwa: {fuel}l",
                 "Piniondze: {money} PLN",

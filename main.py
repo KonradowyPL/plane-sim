@@ -1,5 +1,6 @@
 import math
 import random
+import sys
 import tui
 
 AIRPORT_SIZE = 2
@@ -56,6 +57,7 @@ class Plane:
     game: "Game"
     airport: int
     fuel: float
+    money: int
     # airport index -> people, money
     passengers: dict[int, list[int]]
 
@@ -67,6 +69,7 @@ class Plane:
         self.game = game
         self.airport = airport
         self.passengers = {}
+        self.money = 0
 
     def buttonCallback(self, c: tui.TUI, action: str, data):
         if action.startswith("take"):
@@ -80,42 +83,48 @@ class Plane:
             self.passengers[ap][0] += passengers
             self.passengers[ap][1] += money
 
-            data["action"] = "submit"  # reload
+            data["action"] = "close"
+        elif action == "selAirport":
+            data["dest"] = self.displayAirportList(data["dest"])
+            data["action"] = "close"
 
-    def prompt(self):
-        while True:
-            self.displayTUI()
+    def runStep(self):
+        # ask user for destination
+        data = {}
+        while data.get("action") != "submit" or not data.get("dest"):
+            data = self.displayTUI(data)
 
-        return
-        print(f"jesteś na lotnisku {self.airport}")
-        print("gdzie chcesz lecieć?")
-        # sort by distance
-
-        for i, a in enumerate(airports):
-            print(
-                f"{i}: {a.name} ({int(distance((a.x, a.y), (self.x, self.y)))} km), {current.passengers[a.index]} pasazerow"
-            )
-
-        print(f"Masz {self.fuel} paliwa")
-        newAirport = int(input(">>> "))
-        self.airport = airports[newAirport].index
+        # fuel cost
+        newAirport = int(data["dest"])
+        self.airport = newAirport
         fuelCost = distance(
-            (airports[newAirport].x, airports[newAirport].y), (self.x, self.y)
+            (self.game.airports[newAirport].x, self.game.airports[newAirport].y),
+            (self.x, self.y),
         )
         self.fuel -= fuelCost
         if self.fuel < 0:
             print("zabrakło ci paliwa :(")
             exit(0)
+
+        # update variables
         self.x = self.game.airports[self.airport].x
         self.y = self.game.airports[self.airport].y
         self.angle = self.game.airports[self.airport].angle
 
-    def displayTUI(self):
+        # dropoff passengers
+        if self.airport in self.passengers:
+            num, money = self.passengers.pop(self.airport)
+            self.money += money
+
+    def displayTUI(self, data={}):
         current = self.game.airports[self.airport]
         f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
         airports = sorted(f, key=lambda a: distance((a.x, a.y), (self.x, self.y)))
 
-        tui.TUI(
+        # choosedExternal = data.get("dest") in self.passengers.keys()
+        choosedExternal = "dest" in data
+
+        return tui.TUI(
             [
                 f"RUCH 2137:",
                 f"Witaj na lotnisku {self.game.airports[self.airport].name}!",
@@ -134,11 +143,34 @@ class Plane:
                     for airport, (passenger, money) in self.passengers.items()
                 ],
                 "(Pusto)" if len(self.passengers) == 0 else "",
-                "{action:selAirport:Wybierz inne lotnisko}",
+                "{action:selAirport:Zobacz wszystkie lotniska} {dest}",
+                "{action:submit:LEĆ!}",
             ],
-            {"fuel": int(self.fuel), "dest": None},
+            {"fuel": int(self.fuel), "dest": None, **data},
             buttonCallback=self.buttonCallback,
         ).display()
+
+    def displayAirportList(self, dest=None):
+        # switch to alternate screen buffer, clear screen, move cursor to home
+        sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
+
+        airports = sorted(
+            self.game.airports, key=lambda a: distance((a.x, a.y), (self.x, self.y))
+        )
+        data = tui.TUI(
+            [
+                "Wszyskie lotniska:",
+                *[
+                    f"{{dest:radio:{airport.index}}} {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km)"
+                    for airport in airports
+                ],
+                "{action:submit:Potwiedź}",
+            ],
+            {"dest": dest},
+        ).display()
+        # switch to primarry buffer
+        sys.stdout.write("\x1b[?1049l")
+        return data["dest"]
 
 
 class Game:
@@ -171,7 +203,7 @@ class Game:
 def main():
     game = Game(10, 100)
     while True:
-        game.player.prompt()
+        game.player.runStep()
 
 
 if __name__ == "__main__":

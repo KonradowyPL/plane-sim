@@ -1,3 +1,4 @@
+# TUI == terminal user interface
 from __future__ import annotations
 from string import Formatter
 from dataclasses import dataclass
@@ -163,7 +164,6 @@ class Line(Formatter):
 
 
 class TUI:
-    # TUI == terminal user interface
     # lines: list of lines in f-string format
     # {variable:input:text:20} - where 20 is maximum len
     # {variable:input:number:20} - where 20 is maximum len
@@ -212,7 +212,7 @@ class TUI:
         self.render(force=True)
         self.putCursor()
 
-        while self.data["action"] != "submit":
+        while self.data["action"] not in ("submit", "close"):
             self._restoreCursor()
 
             char = utils.getChar()

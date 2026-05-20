@@ -29,7 +29,6 @@ class Line(Formatter):
         if template.startswith("#"):
             self.hash, self.template = template.split(" ", 1)
             self.hash = self.hash[1:]
-
         else:
             self.hash = None
             self.template = template

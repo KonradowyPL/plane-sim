@@ -1,9 +1,10 @@
 import math
 import random
 import sys
+from renderer import Renderer
 import tui
 
-AIRPORT_SIZE = 2
+AIRPORT_SIZE = 20
 
 
 def distance(a: tuple[int, int], b: tuple[float, float]):
@@ -13,7 +14,7 @@ def distance(a: tuple[int, int], b: tuple[float, float]):
 
 
 def reward(people, distance):
-    return int(people * distance * 0.03)
+    return int(distance * 0.9 + people * 0.1)
 
 
 class Airport:
@@ -185,13 +186,16 @@ class Game:
     mapSize: int
 
     player: Plane
+    renderer: Renderer
     airports: list[Airport] = []
 
     def __init__(self, num: int, mapSize: int):
         self.num = num
         self.mapSize = mapSize
         self.player = Plane(0, 0, 0, 100, self, 0)
+        self.renderer = Renderer(self)
         self.generate()
+
 
     def generate(self):
         # spawn airports
@@ -209,8 +213,11 @@ class Game:
 
 def main():
     game = Game(10, 100)
+    game.renderer.render()
+
     while True:
         game.player.runStep()
+        game.renderer.render()
 
 
 if __name__ == "__main__":

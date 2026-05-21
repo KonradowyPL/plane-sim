@@ -10,7 +10,9 @@ import copy
 
 # BACKGROUND = "\x1b[0;44m"
 BACKGROUND = "\x1b[0m"
-FIELD = "\x1b[0;47;1m"
+TEXT_FIELD = "\x1b[0;100;1m"
+FIELD = "\x1b[0;34;2m"
+FIELD_SELECTED = "\x1b[0;34;1m"
 RESET = "\x1b[0m"
 ERASE = "\x1b[2K"
 
@@ -26,6 +28,7 @@ class FieldInfo:
 class Line(Formatter):
     def __init__(self, template: str):
         super().__init__()
+        
         if template.startswith("#"):
             self.hash, self.template = template.split(" ", 1)
             self.hash = self.hash[1:]
@@ -46,20 +49,20 @@ class Line(Formatter):
         self.dependencies = self._collectDependencies()
         self.prevData: dict = {}
 
-    def format_field(self, value, format_spec):
+    def format_field(self, value, format_spec, field_name=""):
         text = str(value)
 
         if format_spec.startswith("input:"):
             return self._formatInput(text, format_spec)
 
         if format_spec.startswith("radio:"):
-            return self._formatRadio(value, format_spec)
+            return self._formatRadio(value, format_spec, field_name)
 
         if format_spec == "checkbox":
-            return self._formatCheckbox(bool(value))
+            return self._formatCheckbox(bool(value), self.prevData['focus'] == field_name)
 
         if value == "action":
-            return self._formatButton(format_spec)
+            return self._formatButton(format_spec, self.prevData['focus'] == format_spec.split(":", 1)[0])
 
         return super().format_field(value, format_spec)
 
@@ -73,8 +76,23 @@ class Line(Formatter):
         return self.render(data)
 
     def render(self, data: dict) -> str:
-        rendered = self.format(self.template, **data)
+        rendered = self._format(self.template, **data)
         return f"{ERASE}{BACKGROUND}{rendered}{RESET}"
+
+    # poor reimplementation of String.format; this implementation passes field_name as arg to format_field
+    def _format(self, format_string, *args, **kwargs):
+        result = ""
+        for literal_text, field_name, format_spec, conversion in self.parse(
+            format_string
+        ):
+            if literal_text:
+                result += literal_text
+                
+            if field_name is not None and format_spec is not None:
+                obj, _ = self.get_field(field_name, args, kwargs)
+                obj = self.convert_field(obj, conversion)
+                result += self.format_field(obj, format_spec, field_name)
+        return result
 
     def getFields(self, line: int) -> list[FieldInfo]:
         fields: list[FieldInfo] = []
@@ -91,31 +109,23 @@ class Line(Formatter):
                 width = int(maxLen)
                 fields.append(FieldInfo((line, cursor), width, mode, fieldName))
                 cursor += width
-                continue
-
-            if formatSpec.startswith("radio:"):
+            elif formatSpec.startswith("radio:"):
                 option = formatSpec.split(":", 1)[1]
                 fields.append(
                     FieldInfo((line, cursor + 1), -1, "radio", f"{fieldName}:{option}")
                 )
                 cursor += 3
-                continue
-
-            if formatSpec == "checkbox":
+            elif formatSpec == "checkbox":
                 fields.append(FieldInfo((line, cursor + 1), -1, "checkbox", fieldName))
                 cursor += 3
-                continue
-
-            if fieldName == "action":
+            elif fieldName == "action":
                 fields.append(
                     FieldInfo(
                         (line, cursor + 1), -1, "button", formatSpec.split(":", 1)[0]
                     )
                 )
                 cursor += 2 + len(formatSpec)
-                continue
-
-            if formatSpec.isdecimal():
+            elif formatSpec.isdecimal():
                 cursor += int(formatSpec)
 
         return fields
@@ -123,22 +133,25 @@ class Line(Formatter):
     def _formatInput(self, text: str, formatSpec: str) -> str:
         _, _, maxLen = formatSpec.split(":")
         width = int(maxLen)
-
         padded = text[:width].ljust(width)
-        return f"{FIELD}{padded}{BACKGROUND}"
+        return f"{TEXT_FIELD}{padded}{BACKGROUND}"
 
-    def _formatRadio(self, value, formatSpec: str) -> str:
+    def _formatRadio(self, value, formatSpec: str, field_name: str) -> str:
         option = formatSpec.split(":", 1)[1]
-        marker = "*" if value == option else " "
-        return f"({FIELD}{marker}{BACKGROUND})"
+        marker = "x" if value == option else " "
+        inFocus = self.prevData["focus"] == f"{field_name}:{option}"
+        color = FIELD_SELECTED if value == option or inFocus else FIELD
+        return f"{color}({marker}){BACKGROUND}"
 
-    def _formatCheckbox(self, checked: bool) -> str:
+    def _formatCheckbox(self, checked: bool, inFocus: bool) -> str:
         marker = "*" if checked else " "
-        return f"[{FIELD}{marker}{BACKGROUND}]"
+        color = FIELD_SELECTED if checked or inFocus else FIELD
+        return f"{color}[{marker}]{BACKGROUND}"
 
-    def _formatButton(self, formatSpec: str) -> str:
+    def _formatButton(self, formatSpec: str, inFocus : bool) -> str:
         _, label = formatSpec.split(":", 1)
-        return f"<{FIELD}{label}{BACKGROUND}>"
+        color = FIELD_SELECTED if inFocus else FIELD
+        return f"<{color}{label}{BACKGROUND}>"
 
     def _hasChanges(self, data: dict) -> bool:
         for dependency in self.dependencies:
@@ -168,8 +181,12 @@ class Line(Formatter):
             if formatSpec and formatSpec.startswith("radio:"):
                 option = formatSpec.split(":", 1)[1]
                 dependencies.add(f"{fieldName}:{option}")
+                dependencies.add(f"focus:{fieldName}:{option}")
+            elif fieldName == "action" and formatSpec:
+                dependencies.add(f"focus:{formatSpec.split(':', 1)[0]}")
             else:
                 dependencies.add(fieldName)
+                dependencies.add(f"focus:{fieldName}")
 
         return dependencies
 
@@ -201,6 +218,7 @@ class TUI:
         self.data = {
             **data,
             "action": None,
+            "focus": None,
             # prepopulate with colors used in formatting
             **utils.colors,
         }
@@ -246,6 +264,7 @@ class TUI:
 
         self.currentFieldIndex = index
         self.currentFieldInfo = self.fields[index]
+        self.data["focus"] = self.currentFieldInfo.name
 
         if self.currentFieldInfo.kind in ("text", "number"):
             current = self.data.get(self.currentFieldInfo.name, "")

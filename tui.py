@@ -94,27 +94,47 @@ class Line(Formatter):
         rendered = self._format(self.template, **data)
         return f"{ERASE}{BACKGROUND}{rendered}{RESET}"
 
-    # poor reimplementation of String.format; this implementation passes field_name as arg to format_field
     def _format(self, format_string, *args, **kwargs):
         result = ""
+
+        # spacers
+        totalSpacerWidth = max(shutil.get_terminal_size()[0] - self.width, 0)
+        baseSpacerWidth = totalSpacerWidth // self.spacers if self.spacers > 0 else 0
+        extraSpaces = totalSpacerWidth % self.spacers if self.spacers > 0 else 0
+        spacerIndex = 0
+
         for literal_text, field_name, format_spec, conversion in self.parse(
             format_string
         ):
             if literal_text:
                 result += literal_text
 
-            if field_name is not None and format_spec is not None:
+            if field_name == "spacer":
+                spacerCount = baseSpacerWidth
+
+                # distribute remainder across first N spacers
+                if spacerIndex < extraSpaces:
+                    spacerCount += 1
+                spacerIndex += 1
+                result += (format_spec or "-") * spacerCount
+
+            elif field_name is not None and format_spec is not None:
                 obj, _ = self.get_field(field_name, args, kwargs)
                 obj = self.convert_field(obj, conversion)
                 result += self.format_field(obj, format_spec, field_name)
+
         return result
 
     def getFields(self, line: int) -> list[FieldInfo]:
         fields: list[FieldInfo] = []
         cursor = 0
+        spacers = 0
 
         for literalText, fieldName, formatSpec, _ in self.parse(self.template):
             cursor += len(literalText)
+
+            if fieldName == "spacer":
+                spacers += 1
 
             if not formatSpec or not fieldName:
                 continue
@@ -143,6 +163,8 @@ class Line(Formatter):
             elif formatSpec.isdecimal():
                 cursor += int(formatSpec)
 
+        self.width = cursor
+        self.spacers = spacers
         return fields
 
     def _formatInput(self, text: str, formatSpec: str) -> str:

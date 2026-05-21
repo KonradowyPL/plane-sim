@@ -8,12 +8,11 @@ import utils
 import copy
 
 
-# BACKGROUND = "\x1b[0;44m"
-BACKGROUND = "\x1b[0m"
 TEXT_FIELD = "\x1b[0;100;1m"
-FIELD = "\x1b[0;34;2m"
-FIELD_SELECTED = "\x1b[0;34;1m"
+FIELD = "\x1b[0;1;34m"
+FIELD_SELECTED = "\x1b[0;96;1m"
 RESET = "\x1b[0m"
+BACKGROUND = RESET
 ERASE = "\x1b[2K"
 
 
@@ -28,7 +27,7 @@ class FieldInfo:
 class Line(Formatter):
     def __init__(self, template: str):
         super().__init__()
-        
+
         if template.startswith("#"):
             self.hash, self.template = template.split(" ", 1)
             self.hash = self.hash[1:]
@@ -59,10 +58,14 @@ class Line(Formatter):
             return self._formatRadio(value, format_spec, field_name)
 
         if format_spec == "checkbox":
-            return self._formatCheckbox(bool(value), self.prevData['focus'] == field_name)
+            return self._formatCheckbox(
+                bool(value), self.prevData["focus"] == field_name
+            )
 
         if value == "action":
-            return self._formatButton(format_spec, self.prevData['focus'] == format_spec.split(":", 1)[0])
+            return self._formatButton(
+                format_spec, self.prevData["focus"] == format_spec.split(":", 1)[0]
+            )
 
         return super().format_field(value, format_spec)
 
@@ -87,7 +90,7 @@ class Line(Formatter):
         ):
             if literal_text:
                 result += literal_text
-                
+
             if field_name is not None and format_spec is not None:
                 obj, _ = self.get_field(field_name, args, kwargs)
                 obj = self.convert_field(obj, conversion)
@@ -148,10 +151,10 @@ class Line(Formatter):
         color = FIELD_SELECTED if checked or inFocus else FIELD
         return f"{color}[{marker}]{BACKGROUND}"
 
-    def _formatButton(self, formatSpec: str, inFocus : bool) -> str:
+    def _formatButton(self, formatSpec: str, inFocus: bool) -> str:
         _, label = formatSpec.split(":", 1)
         color = FIELD_SELECTED if inFocus else FIELD
-        return f"<{color}{label}{BACKGROUND}>"
+        return f"{FIELD}<{color}{label}{FIELD}>{BACKGROUND}"
 
     def _hasChanges(self, data: dict) -> bool:
         for dependency in self.dependencies:
@@ -192,18 +195,21 @@ class Line(Formatter):
 
 
 class TUI:
-    # lines: list of lines in f-string format
-    # {variable:input:text:20} - where 20 is maximum len
-    # {variable:input:number:20} - where 20 is maximum len
-    # {variable:radio:name} - radio button
-    # {variable:checkbox} - checkbox button
-    # {action:actionName:Button Text} - creates button actionName is the value reported in button callbacks
-    # {action:submit:Submit} - at least one action:submit is required per form
-    # data: dict[str -> any]. Although any is allowed, field placeholders have to be string
-    # buttonCallback: called when pressing a button
-    # buttonCallback(self : TUI, action : str, data : dict)
-    # editCallback: called when any input is changed
-    # editCallback(self : TUI, fieldName : str, data : dict)
+    """
+    lines: list of lines in f-string format
+    {variable:input:text:20} - where 20 is maximum len
+    {variable:input:number:20} - where 20 is maximum len
+    {variable:radio:name} - radio button
+    {variable:checkbox} - checkbox button
+    {action:actionName:Button Text} - creates button actionName is the value reported in button callbacks
+    {action:submit:Submit} - at least one action:submit is required per form
+    data: dict[str -> any]. Although any is allowed, field placeholders have to be string
+    buttonCallback: called when pressing a button
+    buttonCallback(self : TUI, action : str, data : dict)
+    editCallback: called when any input is changed
+    editCallback(self : TUI, fieldName : str, data : dict)
+    """
+
     def __init__(
         self, lines: list[str], data: dict, buttonCallback=None, editCallback=None
     ):

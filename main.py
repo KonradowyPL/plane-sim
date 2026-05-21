@@ -207,6 +207,8 @@ class Game:
                 self.renderer.render()
         except KeyboardInterrupt:
             self.renderer.stop()
+            sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
+
 
     def generate(self):
         # spawn airports

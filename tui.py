@@ -38,10 +38,22 @@ class Line(Formatter):
         self.dependencies = self._collectDependencies()
         self.prevData: dict = {}
 
-    def get_value(self, key, args, kwargs):
+    def get_value(self, key: str, args, kwargs):  # pyright:ignore
         if key == "action":
             return key
-        return super().get_value(key, args, kwargs)
+        current = kwargs
+        for key in key.split("."):
+            if isinstance(current, dict) and key in current:
+                current = current[key]
+            elif (
+                isinstance(current, list)
+                and key.isdecimal()
+                and len(current) > int(key)
+            ):
+                current = current[int(key)]
+            else:
+                return None
+        return current
 
     def update(self, template: str):
         self.template = template

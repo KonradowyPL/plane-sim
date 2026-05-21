@@ -44,7 +44,7 @@ if os.name == "nt":
         ch = msvcrt.getch()
 
         if ch == b"\x03":
-            exit(0)
+            raise KeyboardInterrupt
 
         # Backspace
         if ch == b"\x08":
@@ -77,7 +77,7 @@ elif os.name == "posix":
             ch = sys.stdin.read(1)
 
             if ch == "\x03":
-                exit(0)
+                raise KeyboardInterrupt
 
             # Backspace (common variants)
             if ch in ("\x08", "\x7f"):

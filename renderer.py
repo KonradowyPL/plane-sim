@@ -1,5 +1,6 @@
 from __future__ import annotations
 from turtle import Screen, Turtle
+import turtle
 from typing import TYPE_CHECKING
 import queue as q
 import threading
@@ -26,6 +27,7 @@ def mainThread(func):
 class Renderer:
     game: "main.Game"
     t: Turtle
+    running = True
 
     def __init__(self, game):
         self.t = Turtle()
@@ -44,9 +46,13 @@ class Renderer:
             item = queue.get(block=False)
             item[0](*item[1], **item[2])  # run
 
-    def onResize(self, _ = None):
+    def onResize(self, _=None):
         self.calculateScale()
         self.render()
+
+    @mainThread
+    def stop(self):
+        turtle.Screen().bye()
 
     def calculateScale(self):
         worldWidth = 100

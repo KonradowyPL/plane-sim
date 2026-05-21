@@ -4,6 +4,7 @@ import sys
 import threading
 from renderer import Renderer
 import tui
+from utils import Key
 
 AIRPORT_SIZE = 20
 
@@ -200,9 +201,12 @@ class Game:
         self.renderer = Renderer(self)
 
     def mainLoop(self):
-        while True:
-            self.player.runStep()
-            self.renderer.render()
+        try:
+            while True:
+                self.player.runStep()
+                self.renderer.render()
+        except KeyboardInterrupt:
+            self.renderer.stop()
 
     def generate(self):
         # spawn airports

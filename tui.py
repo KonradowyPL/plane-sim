@@ -116,7 +116,7 @@ class Line(Formatter):
                 if spacerIndex < extraSpaces:
                     spacerCount += 1
                 spacerIndex += 1
-                result += (format_spec or "-") * spacerCount
+                result += (format_spec or " ") * spacerCount
 
             elif field_name is not None and format_spec is not None:
                 obj, _ = self.get_field(field_name, args, kwargs)
@@ -159,7 +159,7 @@ class Line(Formatter):
                         (line, cursor + 1), -1, "button", formatSpec.split(":", 1)[0]
                     )
                 )
-                cursor += 2 + len(formatSpec)
+                cursor += 2 + len(formatSpec.split(":", 1)[1])
             elif formatSpec.isdecimal():
                 cursor += int(formatSpec)
 
@@ -273,6 +273,7 @@ class TUI:
         self.inFieldPos = 0
         self.scrollIndex = 0
         self._prevScrollIndex = 0
+        self.size = shutil.get_terminal_size()
 
         self.focusField(0)
 
@@ -413,17 +414,22 @@ class TUI:
     def scroll(self):
         size = shutil.get_terminal_size().lines
         cursorIndex = self.currentFieldInfo.position[0] - self.scrollIndex
-        if cursorIndex < 5:
-            self.scrollIndex -= 1
-        if cursorIndex > size - 5:
-            self.scrollIndex += 1
+        margin = 7
+
+        if cursorIndex < margin:
+            self.scrollIndex -= margin - cursorIndex
+
+        if cursorIndex >= size - margin:
+            self.scrollIndex += cursorIndex - (size - margin - 1)
+
         self.scrollIndex = min(self.scrollIndex, len(self.lines) - size)
         self.scrollIndex = max(self.scrollIndex, 0)
 
     def render(self, force: bool = False):
         size = shutil.get_terminal_size().lines
-        if self.scrollIndex != self._prevScrollIndex:
+        if self.scrollIndex != self._prevScrollIndex or self.size != size:
             force = True  # scrolling happened: force rendering everything
+            self.size = size
         renderRange = self.lines[self.scrollIndex : self.scrollIndex + size]
         output = "\n".join(line.display(self.data, force) for line in renderRange)
 

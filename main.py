@@ -132,31 +132,55 @@ class Plane:
         # choosedExternal = data.get("dest") in self.passengers.keys()
         choosedExternal = "dest" in data
 
+        dat = [
+            "+{spacer:=}+",
+            "║{spacer}super misja - lotnisko zaq1@WSX{spacer}║",
+            "+{spacer:=}+",
+            "║{spacer}║",
+            "║PALIWO {spacer}PIENIĄDZE║",
+            "║--------------------{spacer}--------------------║",
+            "║Zbiornik: 2137 L / 1337 L [██████████     ] 67% {spacer} 42067 PLN║",
+            "║Kup paliwo:  {fuel_l:input:number:5} L  {fuel_cost:input:number:5} PLN {spacer}║",
+            "║{spacer}║",
+            "║KADŁUB SAMOLOTU {spacer}║",
+            "║Stan: 67% [██████████     ] 67% {action:fix:NAPRAW} - 67 PLN {spacer}║",
+            "║{spacer}║",
+            "+{spacer:=}+",
+            "║{spacer}OCZEKUJĄCY PASAŻEROWIE:{spacer}║",
+            "║                   {spacer}DESTYNACJA          {spacer}PASAŻERÓW{spacer}ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
+            "+{spacer:-}+",
+            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
+            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
+            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
+            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
+            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
+            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
+            "║{spacer}║",
+            "+{spacer:=}+",
+            "║{spacer}║",
+            "║{spacer}PASAŻEROWIE NA POKŁADZIE:{spacer}║",
+            "║                   {spacer}DESTYNACJA          {spacer}PASAŻERÓW{spacer} ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
+            "+{spacer:-}+",
+            "║ {dest:radio:0}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║ {dest:radio:1}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║ {dest:radio:2}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║ {dest:radio:3}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║ {dest:radio:4}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║ {dest:radio:5}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║{spacer}║",
+            "+{spacer:=}+",
+            "║{spacer} AKTUALNY CEL LOTU {spacer}║",
+            "║                   {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+
+            "║{spacer}║",
+            "║{action:submit: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║",
+            "+{spacer:=}+",
+
+        ]
+
         return tui.TUI(
-            [
-                f"#zupa RUCH 2137:",
-                f"Witaj na lotnisku {self.game.airports[self.airport].name}!",
-                "Stan paliwa: {fuel}l",
-                "Piniondze: {money} PLN",
-                "",
-                "Oczekujący pasażerowie z tego lotniska:",
-                *[
-                    f" - {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km), {current.passengers[airport.index]} oczekujących pasażerów "
-                    + f"{reward(current.passengers[airport.index], int(distance((airport.x, airport.y), (self.x, self.y))))} PLN"
-                    + f"{{action:take_{airport.index}:Zabierz}}"
-                    for airport in airports
-                ],
-                "",
-                "Pasażerowie na twoim pokładzie:",
-                *[
-                    f"{{dest:radio:{airport}}} {passenger} pasażerów na lotnisko {self.game.airports[airport].name} ({int(distance((self.game.airports[airport].x, self.game.airports[airport].y), (self.x, self.y)))} km)"
-                    for airport, (passenger, money) in self.passengers.items()
-                ],
-                "(Pusto)" if len(self.passengers) == 0 else "",
-                "{action:selAirport:Zobacz wszystkie lotniska} {dest}",
-                "{action:submit:LEĆ!}",
-            ],
-            {"fuel": int(self.fuel), "dest": None, "money": self.money, **data},
+            dat,
+            {"dest": None, "player": self, "fuel_l": "0", "fuel_cost": "0", **data},
             buttonCallback=self.buttonCallback,
         ).display()
 
@@ -198,7 +222,7 @@ class Game:
         self.player = Plane(
             self.airports[0].x, self.airports[0].y, self.airports[0].angle, 100, self, 0
         )
-        self.renderer = Renderer(self)
+        # self.renderer = Renderer(self)
 
     def mainLoop(self):
         try:
@@ -206,9 +230,8 @@ class Game:
                 self.player.runStep()
                 self.renderer.render()
         except KeyboardInterrupt:
-            self.renderer.stop()
+            # self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
-
 
     def generate(self):
         # spawn airports
@@ -227,7 +250,7 @@ class Game:
 def main():
     game = Game(10, 100)
     threading.Thread(target=game.mainLoop).start()
-    game.renderer.start()
+    # game.renderer.start()
 
 
 if __name__ == "__main__":

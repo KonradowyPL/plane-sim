@@ -1,6 +1,7 @@
 import math
 import random
 import sys
+import threading
 from renderer import Renderer
 import tui
 
@@ -192,10 +193,16 @@ class Game:
     def __init__(self, num: int, mapSize: int):
         self.num = num
         self.mapSize = mapSize
-        self.player = Plane(0, 0, 0, 100, self, 0)
-        self.renderer = Renderer(self)
         self.generate()
+        self.player = Plane(
+            self.airports[0].x, self.airports[0].y, self.airports[0].angle, 100, self, 0
+        )
+        self.renderer = Renderer(self)
 
+    def mainLoop(self):
+        while True:
+            self.player.runStep()
+            self.renderer.render()
 
     def generate(self):
         # spawn airports
@@ -213,11 +220,8 @@ class Game:
 
 def main():
     game = Game(10, 100)
-    game.renderer.render()
-
-    while True:
-        game.player.runStep()
-        game.renderer.render()
+    threading.Thread(target=game.mainLoop).start()
+    game.renderer.start()
 
 
 if __name__ == "__main__":

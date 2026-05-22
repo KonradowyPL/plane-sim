@@ -171,7 +171,9 @@ class Plane:
     def displayTUI(self, data={}):
         current = self.game.airports[self.airport]
         f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
-        airports = sorted(f, key=lambda a: distance((a.x, a.y), (self.x, self.y)))
+        passengerAirports = sorted(
+            f, key=lambda a: distance((a.x, a.y), (self.x, self.y))
+        )
 
         # choosedExternal = data.get("dest") in self.passengers.keys()
         choosedExternal = "dest" in data
@@ -191,27 +193,35 @@ class Plane:
             "║{spacer}║",
             "+{spacer:=}+",
             "║{spacer}OCZEKUJĄCY PASAŻEROWIE:{spacer}║",
-            "║                   {spacer}DESTYNACJA          {spacer}PASAŻERÓW{spacer}ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
-            "+{spacer:-}+",
-            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
-            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
-            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
-            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
-            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
-            "║ {action:take_1:Zabież na pokład}{spacer}Wershau             {spacer}  69 os. {spacer}2137 PLN{spacer}   100 km{spacer}║",
-            "║{spacer}║",
+            *(
+                [
+                    "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer}ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
+                    "+{spacer:-}+",
+                    # "║ {action:take_1:Zabież na pokład}{spacer:.}Wershau             {spacer:.}  69 os. {spacer:.}2137 PLN{spacer:.}   100 km{spacer:.}║",
+                    *[
+                        f"║ {{action:take_{airport.index}:Zabież na pokład}}{self.displayAirport(airport)}║"
+                        for airport in passengerAirports
+                    ],
+                    "║{spacer}║",
+                ]
+                if len(passengerAirports) > 0
+                else ["║{spacer}(brak oczekujących pasażerów na tym lotnisku){spacer}║"]
+            ),
             "+{spacer:=}+",
             "║{spacer}║",
             "║{spacer}PASAŻEROWIE NA POKŁADZIE:{spacer}║",
-            "║                   {spacer}DESTYNACJA          {spacer}PASAŻERÓW{spacer} ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
-            "+{spacer:-}+",
-            "║ {dest:radio:0}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-            "║ {dest:radio:1}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-            "║ {dest:radio:2}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-            "║ {dest:radio:3}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-            "║ {dest:radio:4}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-            "║ {dest:radio:5}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-            "║{spacer}║",
+            *(
+                [
+                    "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer} ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
+                    "+{spacer:-}+",
+                    "║ {dest:radio:0}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+                    *[
+                        f"║ {{dest:radio:{airport}}}               {self.displayAirport(self.game.airports[airport], num = data[0], rew = data[1])}║"
+                        for (airport, data) in self.passengers.items()
+                    ],
+                    "║{spacer}║",
+                ]
+            ),
             "+{spacer:=}+",
             "║{spacer} AKTUALNY CEL LOTU {spacer}║",
             "║                   {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
@@ -236,6 +246,14 @@ class Plane:
         screen._triggerEditCallback("")
 
         return screen.display()
+
+    def displayAirport(self, airport: Airport, num=None, rew=None):
+        return (
+            f"{{spacer}}{airport.name:20}{{spacer}}"
+            f"{num or self.game.airports[self.airport].passengers[airport.index]:4} os. {{spacer}}"
+            f"{rew or reward(self.game.airports[self.airport].passengers[airport.index], distance((self.x,self.y), (airport.x, airport.y))):4} PLN"
+            f"{{spacer}}{ distance((self.x,self.y), (airport.x, airport.y)):6.0f} km{{spacer}}"
+        )
 
     def displayAirportList(self, dest=None):
         # switch to alternate screen buffer, clear screen, move cursor to home
@@ -281,9 +299,9 @@ class Game:
         try:
             while True:
                 self.player.runStep()
-                self.renderer.render()
+                # self.renderer.render()
         except KeyboardInterrupt:
-            # self.renderer.stop()
+            self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
 
     def generate(self):

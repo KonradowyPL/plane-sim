@@ -244,10 +244,17 @@ class TUI:
     buttonCallback(self : TUI, action : str, data : dict)
     editCallback: called when any input is changed
     editCallback(self : TUI, fieldName : str, data : dict)
+    focusCallback: called when focus changes
+    focusCallback(self : TUI)
     """
 
     def __init__(
-        self, lines: list[str], data: dict, buttonCallback=None, editCallback=None
+        self,
+        lines: list[str],
+        data: dict,
+        buttonCallback=None,
+        editCallback=None,
+        focusCallback=None,
     ):
         self.lines = [Line(line) for line in lines]
 
@@ -269,6 +276,7 @@ class TUI:
 
         self.buttonCallback = buttonCallback
         self.editCallback = editCallback
+        self.focusCallback = focusCallback
 
         self.currentFieldIndex = 0
         self.currentFieldInfo = self.fields[0]
@@ -310,6 +318,8 @@ class TUI:
         if not (0 <= index < len(self.fields)):
             return
 
+        orig = self.data["focus"] 
+        
         self.currentFieldIndex = index
         self.currentFieldInfo = self.fields[index]
         self.data["focus"] = self.currentFieldInfo.name
@@ -319,6 +329,9 @@ class TUI:
             self.inFieldPos = len(current)
         else:
             self.inFieldPos = 0
+
+        if self.focusCallback is not None:
+            self.focusCallback(self, orig)
 
     def putCursor(self):
         line, column = self.currentFieldInfo.position

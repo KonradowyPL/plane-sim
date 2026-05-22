@@ -65,7 +65,7 @@ class Plane:
     game: "Game"
     airport: int
     fuel: float
-    money: int
+    money: float
     # airport index -> people, money
     passengers: dict[int, list[int]]
 
@@ -78,9 +78,9 @@ class Plane:
         self.game = game
         self.airport = airport
         self.passengers = {}
-        self.money = 0
+        self.money = 100
         self.hullPrec = 67
-        self.fuelPrice = 5  # fuel price in PLN per L
+        self.fuelPrice = 5.2  # fuel price in PLN per L
 
     def buttonCallback(self, c: tui.TUI, action: str, data):
         if action.startswith("take"):
@@ -100,13 +100,14 @@ class Plane:
             data["dest"] = self.displayAirportList(data["dest"])
             data["action"] = "close"
 
-    def editCallback(self, c: tui.TUI, action: str, data):
-        # fuel bar
-        data["fuelPrec"] = int(self.fuel / self.maxFuel * 100)
-        data["fuelBar"] = "█" * int(self.fuel / self.maxFuel * 20)
-        data["hullBar"] = "█" * int(self.hullPrec / 100 * 20)
-        data['fixPrice'] = (100 - self.hullPrec) * FIX_PRICE
-        
+        elif action == "fuel_buy":
+            liters = int(data["fuel_l"])
+            price = liters * self.fuelPrice
+            self.money -= price
+            self.fuel += liters
+            data["fuel_l"] = data["fuel_cost"] = "0"
+            c._triggerEditCallback("")
+
     def runStep(self):
         # ask user for destination
         data = {}
@@ -135,6 +136,38 @@ class Plane:
             num, money = self.passengers.pop(self.airport)
             self.money += money
 
+    def editCallback(self, c: tui.TUI, action: str, data):
+        data["fuelPrec"] = int(self.fuel / self.maxFuel * 100)
+        data["fuelBar"] = "█" * int(self.fuel / self.maxFuel * 20)
+        data["hullBar"] = "█" * int(self.hullPrec / 100 * 20)
+        data["fixPrice"] = (100 - self.hullPrec) * FIX_PRICE
+        if action == "fuel_l" and data["fuel_l"].isdecimal():
+            data["fuel_cost"] = str(int(int(data["fuel_l"]) * self.fuelPrice))
+        if action == "fuel_cost" and data["fuel_cost"].isdecimal():
+            data["fuel_l"] = str(int(int(data["fuel_cost"]) / self.fuelPrice))
+
+    def focusCallback(self, c: tui.TUI, previous: str):
+        # force fuel_cost & fuel_l to be valid numbers:
+        if previous == "fuel_cost":
+            fuel_cost = (
+                int(c.data["fuel_cost"]) if c.data["fuel_cost"].isdecimal() else 0
+            )
+            fuel_cost = max(0, fuel_cost)
+            fuel_cost = min(fuel_cost, self.money)
+            fuel_cost = min(fuel_cost, int(self.maxFuel - self.fuel) * self.fuelPrice)
+            if c.data["fuel_cost"] != str(fuel_cost):
+                c.data["fuel_cost"] = str(fuel_cost)
+                c._triggerEditCallback("fuel_cost")
+
+        if previous == "fuel_l":
+            fuel_l = int(c.data["fuel_l"]) if c.data["fuel_l"].isdecimal() else 0
+            fuel_l = max(0, fuel_l)
+            fuel_l = min(fuel_l, self.maxFuel - self.fuel)
+            fuel_l = min(fuel_l, int(self.money / self.fuelPrice))
+            if c.data["fuel_l"] != str(fuel_l):
+                c.data["fuel_l"] = str(fuel_l)
+                c._triggerEditCallback("fuel_l")
+
     def displayTUI(self, data={}):
         current = self.game.airports[self.airport]
         f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
@@ -150,8 +183,8 @@ class Plane:
             "║{spacer}║",
             "║ PALIWO{spacer}PIENIĄDZE ║",
             "║ --------------------{spacer}-------------------- ║",
-            "║ Zbiornik: {player.fuel:04} L / {player.maxFuel:04} L [{fuelBar:20}] {fuelPrec:3}% {spacer} {player.money:5} PLN ║",
-            "║ Kup paliwo: {fuel_l:input:number:5} L  -  {fuel_cost:input:number:5} PLN ({player.fuelPrice:1.02f} PLN / L) {action:buy:KUP} {spacer}║",
+            "║ Zbiornik: {player.fuel:04} L / {player.maxFuel:04} L [{fuelBar:20}] {fuelPrec:3}% {spacer} {player.money:5.0f} PLN ║",
+            "║ Kup paliwo: {fuel_l:input:number:5} L  -  {fuel_cost:input:number:5} PLN ({player.fuelPrice:1.02f} PLN / L) {action:fuel_buy:KUP} {spacer}║",
             "║{spacer}║",
             "║ KADŁUB SAMOLOTU {spacer}║",
             "║ Stan: {player.hullPrec:3}%  [{hullBar:20}] {action:fix:NAPRAW} - {fixPrice:3} PLN {spacer}║",
@@ -198,6 +231,7 @@ class Plane:
             },
             buttonCallback=self.buttonCallback,
             editCallback=self.editCallback,
+            focusCallback=self.focusCallback,
         )
         screen._triggerEditCallback("")
 

@@ -135,6 +135,7 @@ class Line(Formatter):
 
             if fieldName == "spacer":
                 spacers += 1
+                continue
 
             if not formatSpec or not fieldName:
                 continue
@@ -432,7 +433,7 @@ class TUI:
         self.scrollIndex = max(self.scrollIndex, 0)
 
     def render(self, force: bool = False):
-        size = shutil.get_terminal_size().lines
+        size = shutil.get_terminal_size()
         # did something change?
         if self.scrollIndex != self._prevScrollIndex or self.size != size:
             # force rendering everything
@@ -440,12 +441,16 @@ class TUI:
             self.size = size
 
             # should switch to full screen?
-            if size - self.cursorOrigin[0] + 1 < len(self.lines):
+            if (
+                size.lines - self.cursorOrigin[0] + 1 < len(self.lines)
+                and not self.inFullScreen
+            ):
                 # switch to alternate screen buffer, clear screen, move cursor to home
                 sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
                 self._saveCursor()
+                self.inFullScreen = True
 
-        renderRange = self.lines[self.scrollIndex : self.scrollIndex + size]
+        renderRange = self.lines[self.scrollIndex : self.scrollIndex + size.lines]
         output = "\n".join(line.display(self.data, force) for line in renderRange)
 
         self._prevScrollIndex = self.scrollIndex

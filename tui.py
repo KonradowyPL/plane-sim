@@ -160,8 +160,9 @@ class Line(Formatter):
                     )
                 )
                 cursor += 2 + len(formatSpec.split(":", 1)[1])
-            elif formatSpec.isdecimal():
-                cursor += int(formatSpec)
+            # fallback
+            else:
+                cursor += len(self.format_field(0, formatSpec))
 
         self.width = cursor
         self.spacers = spacers
@@ -273,8 +274,9 @@ class TUI:
         self.inFieldPos = 0
         self.scrollIndex = 0
         self._prevScrollIndex = 0
-        self.size = shutil.get_terminal_size()
-
+        self.size = (0, 0)
+        self.inFullScreen = False
+        self.cursorOrigin = utils.getCursorPos()
         self.focusField(0)
 
     def display(self) -> dict:
@@ -293,6 +295,10 @@ class TUI:
             self.scroll()
             self.render()
             self.putCursor()
+
+        if self.inFullScreen:
+            # switch to primarry buffer
+            sys.stdout.write("\x1b[?1049l")
 
         self._restoreCursor()
         sys.stdout.write("\x1b[0J")
@@ -427,9 +433,18 @@ class TUI:
 
     def render(self, force: bool = False):
         size = shutil.get_terminal_size().lines
+        # did something change?
         if self.scrollIndex != self._prevScrollIndex or self.size != size:
-            force = True  # scrolling happened: force rendering everything
+            # force rendering everything
+            force = True
             self.size = size
+
+            # should switch to full screen?
+            if size - self.cursorOrigin[0] + 1 < len(self.lines):
+                # switch to alternate screen buffer, clear screen, move cursor to home
+                sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
+                self._saveCursor()
+
         renderRange = self.lines[self.scrollIndex : self.scrollIndex + size]
         output = "\n".join(line.display(self.data, force) for line in renderRange)
 

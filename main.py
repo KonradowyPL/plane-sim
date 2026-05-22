@@ -7,6 +7,7 @@ import tui
 from utils import Key
 
 AIRPORT_SIZE = 20
+FIX_PRICE = 5
 
 
 def distance(a: tuple[int, int], b: tuple[float, float]):
@@ -73,10 +74,13 @@ class Plane:
         self.y = y
         self.angle = angle
         self.fuel = fuel
+        self.maxFuel = 150
         self.game = game
         self.airport = airport
         self.passengers = {}
         self.money = 0
+        self.hullPrec = 67
+        self.fuelPrice = 5  # fuel price in PLN per L
 
     def buttonCallback(self, c: tui.TUI, action: str, data):
         if action.startswith("take"):
@@ -96,6 +100,13 @@ class Plane:
             data["dest"] = self.displayAirportList(data["dest"])
             data["action"] = "close"
 
+    def editCallback(self, c: tui.TUI, action: str, data):
+        # fuel bar
+        data["fuelPrec"] = int(self.fuel / self.maxFuel * 100)
+        data["fuelBar"] = "█" * int(self.fuel / self.maxFuel * 20)
+        data["hullBar"] = "█" * int(self.hullPrec / 100 * 20)
+        data['fixPrice'] = (100 - self.hullPrec) * FIX_PRICE
+        
     def runStep(self):
         # ask user for destination
         data = {}
@@ -137,13 +148,13 @@ class Plane:
             "║{spacer}super misja - lotnisko zaq1@WSX{spacer}║",
             "+{spacer:=}+",
             "║{spacer}║",
-            "║PALIWO {spacer}PIENIĄDZE║",
-            "║--------------------{spacer}--------------------║",
-            "║Zbiornik: 2137 L / 1337 L [██████████     ] 67% {spacer} 42067 PLN║",
-            "║Kup paliwo:  {fuel_l:input:number:5} L  {fuel_cost:input:number:5} PLN {spacer}║",
+            "║ PALIWO{spacer}PIENIĄDZE ║",
+            "║ --------------------{spacer}-------------------- ║",
+            "║ Zbiornik: {player.fuel:04} L / {player.maxFuel:04} L [{fuelBar:20}] {fuelPrec:3}% {spacer} {player.money:5} PLN ║",
+            "║ Kup paliwo: {fuel_l:input:number:5} L  -  {fuel_cost:input:number:5} PLN ({player.fuelPrice:1.02f} PLN / L) {action:buy:KUP} {spacer}║",
             "║{spacer}║",
-            "║KADŁUB SAMOLOTU {spacer}║",
-            "║Stan: 67% [██████████     ] 67% {action:fix:NAPRAW} - 67 PLN {spacer}║",
+            "║ KADŁUB SAMOLOTU {spacer}║",
+            "║ Stan: {player.hullPrec:3}%  [{hullBar:20}] {action:fix:NAPRAW} - {fixPrice:3} PLN {spacer}║",
             "║{spacer}║",
             "+{spacer:=}+",
             "║{spacer}OCZEKUJĄCY PASAŻEROWIE:{spacer}║",
@@ -171,18 +182,26 @@ class Plane:
             "+{spacer:=}+",
             "║{spacer} AKTUALNY CEL LOTU {spacer}║",
             "║                   {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
-
             "║{spacer}║",
-            "║{action:submit: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║",
+            "║{action:selAirport: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║",
             "+{spacer:=}+",
-
         ]
 
-        return tui.TUI(
+        screen = tui.TUI(
             dat,
-            {"dest": None, "player": self, "fuel_l": "0", "fuel_cost": "0", **data},
+            {
+                "dest": None,
+                "player": self,
+                "fuel_l": "0",
+                "fuel_cost": "0",
+                **data,
+            },
             buttonCallback=self.buttonCallback,
-        ).display()
+            editCallback=self.editCallback,
+        )
+        screen._triggerEditCallback("")
+
+        return screen.display()
 
     def displayAirportList(self, dest=None):
         # switch to alternate screen buffer, clear screen, move cursor to home

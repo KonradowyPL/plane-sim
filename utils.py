@@ -110,3 +110,42 @@ elif os.name == "posix":
 
 def getChar() -> str:
     return getch()
+
+
+def getCursorPos() -> tuple[int, int]:
+    if os.name == "nt":
+        import msvcrt
+
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+
+    try:
+        tty.setraw(fd)
+
+        sys.stdout.write("\x1b[6n")
+        sys.stdout.flush()
+
+        response = ""
+
+        while True:
+            ch = sys.stdin.read(1)
+            response += ch
+
+            if ch == "R":
+                break
+
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+
+    # response format: 
+    # ESC [ rows ; cols R
+    try:
+        _, pos = response.split("[")
+        row, col = pos[:-1].split(";")
+
+        return int(row), int(col)
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to parse cursor position response: {response!r}"
+        ) from e

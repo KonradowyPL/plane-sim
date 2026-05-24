@@ -25,19 +25,11 @@ class FieldInfo:
 
 
 class Line(Formatter):
+    template = ""
+
     def __init__(self, template: str):
         super().__init__()
-
-        if template.startswith("#"):
-            self.hash, self.template = template.split(" ", 1)
-            self.hash = self.hash[1:]
-        else:
-            self.hash = None
-            self.template = template
-
-        self.dependencies = self._collectDependencies()
-        self.prevData: dict = {}
-        self.dirty = True
+        self.update(template)
 
     def get_value(self, key: str, args, kwargs):  # pyright:ignore
         if key == "action":
@@ -57,8 +49,15 @@ class Line(Formatter):
         return current
 
     def update(self, template: str):
+        if template.startswith("#"):
+            hash, template = template.split(" ", 1)
+            self.hash = hash[1:]
+        else:
+            self.hash = None
+
         if template == self.template:
-            return # no changes
+            return  # no changes
+
         self.template = template
         self.dependencies = self._collectDependencies()
         self.prevData: dict = {}
@@ -203,15 +202,17 @@ class Line(Formatter):
             if ":" in dependency:
                 key, value = dependency.split(":", 1)
 
-                prev = self.prevData.get(key)
-                curr = data.get(key)
+                prev = self.get_value(key, [], self.prevData)
+                curr = self.get_value(key, [], data)
 
                 if prev != curr and (prev == value or curr == value):
                     return True
 
                 continue
 
-            if self.prevData.get(dependency) != data.get(dependency):
+            if self.get_value(dependency, [], self.prevData) != self.get_value(
+                dependency, [], data
+            ):
                 return True
 
         return False
@@ -254,6 +255,14 @@ class TUI:
     focusCallback(self : TUI)
     """
 
+    lines: list[Line] = []
+    currentFieldIndex = 0
+    inFieldPos = 0
+    scrollIndex = 0
+    _prevScrollIndex = 0
+    inFullScreen = False
+    size = (0, 0)
+
     def __init__(
         self,
         lines: list[str],
@@ -262,13 +271,6 @@ class TUI:
         editCallback=None,
         focusCallback=None,
     ):
-        self.lines = [Line(line) for line in lines]
-
-        self.fields: list[FieldInfo] = [
-            field
-            for lineIndex, line in enumerate(self.lines)
-            for field in line.getFields(lineIndex)
-        ]
 
         self.data = {
             **data,
@@ -278,21 +280,36 @@ class TUI:
             **utils.colors,
         }
 
-        self.hash = {line.hash: line for line in self.lines if line.hash is not None}
-
         self.buttonCallback = buttonCallback
         self.editCallback = editCallback
         self.focusCallback = focusCallback
 
-        self.currentFieldIndex = 0
-        self.currentFieldInfo = self.fields[0]
-        self.inFieldPos = 0
-        self.scrollIndex = 0
-        self._prevScrollIndex = 0
-        self.size = (0, 0)
-        self.inFullScreen = False
+        self.update(lines)
         self.cursorOrigin = utils.getCursorPos()
-        self.focusField(0)
+
+    def update(self, lines: list[str]):
+        # update existing lines
+        for index, line in enumerate(lines[: len(self.lines)]):
+            self.lines[index].update(line)
+
+        # append extra lines
+        for line in lines[len(self.lines) :]:
+            self.lines.append(Line(line))
+
+        # clear remaining old lines
+        for line in self.lines[len(lines) :]:
+            line.update("")
+
+        self.fields: list[FieldInfo] = [
+            field
+            for lineIndex, line in enumerate(self.lines)
+            for field in line.getFields(lineIndex)
+        ]
+
+        self.hash = {line.hash: line for line in self.lines if line.hash is not None}
+        self.currentFieldIndex = min(self.currentFieldIndex, len(self.fields))
+        self.focusField(self.currentFieldIndex)
+        self._triggerEditCallback("")
 
     def display(self) -> dict:
         self._saveCursor()
@@ -324,8 +341,8 @@ class TUI:
         if not (0 <= index < len(self.fields)):
             return
 
-        orig = self.data["focus"] 
-        
+        orig = self.data["focus"]
+
         self.currentFieldIndex = index
         self.currentFieldInfo = self.fields[index]
         self.data["focus"] = self.currentFieldInfo.name

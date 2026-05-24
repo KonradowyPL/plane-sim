@@ -147,7 +147,16 @@ class Plane:
             data["fuel_l"] = str(int(int(data["fuel_cost"]) / self.fuelPrice))
         if action.startswith("dest"):
             line = c.hash["dest"]
-            line.update(self.displayAirport(int(data["dest"]), 0, 0))
+            dest = int(data["dest"])
+            line.update(
+                "║                   "
+                + self.displayAirport(
+                    dest,
+                    self.passengers.get(dest, [0])[0],
+                    self.passengers.get(dest, [0, 0])[1],
+                )
+                + "║"
+            )
 
     def focusCallback(self, c: tui.TUI, previous: str):
         def clampInt(value: str, minimum: int, maximum: int) -> int:
@@ -176,15 +185,27 @@ class Plane:
             c._triggerEditCallback(previous)
 
     def displayTUI(self, data={}):
+        return tui.TUI(
+            self.generateTUI(),
+            {
+                "dest": None,
+                "player": self,
+                "fuel_l": "0",
+                "fuel_cost": "0",
+                **data,
+            },
+            buttonCallback=self.buttonCallback,
+            editCallback=self.editCallback,
+            focusCallback=self.focusCallback,
+        ).display()
+
+    def generateTUI(self):
         current = self.game.airports[self.airport]
         f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
         passengerAirports = sorted(
             f, key=lambda a: distance((a.x, a.y), (self.x, self.y))
         )
-
-        # choosedExternal = data.get("dest") in self.passengers.keys()
-
-        dat = [
+        return [
             "+{spacer:=}+",
             "║{spacer}super misja - lotnisko zaq1@WSX{spacer}║",
             "+{spacer:=}+",
@@ -203,7 +224,6 @@ class Plane:
                 [
                     "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer}ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
                     "+{spacer:-}+",
-                    # "║ {action:take_1:Zabież na pokład}{spacer:.}Wershau             {spacer:.}  69 os. {spacer:.}2137 PLN{spacer:.}   100 km{spacer:.}║",
                     *[
                         f"║ {{action:take_{airport.index}:Zabież na pokład}}{self.displayAirport(airport)}║"
                         for airport in passengerAirports
@@ -220,7 +240,6 @@ class Plane:
                     "║{spacer}PASAŻEROWIE NA POKŁADZIE:{spacer}║",
                     "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer} ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
                     "+{spacer:-}+",
-                    # "║ {dest:radio:0}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
                     *[
                         f"║ {{dest:radio:{airport}}}               {self.displayAirport(airport,  data[0], data[1])}║"
                         for (airport, data) in self.passengers.items()
@@ -237,23 +256,6 @@ class Plane:
             "║{action:selAirport: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║",
             "+{spacer:=}+",
         ]
-
-        screen = tui.TUI(
-            dat,
-            {
-                "dest": None,
-                "player": self,
-                "fuel_l": "0",
-                "fuel_cost": "0",
-                **data,
-            },
-            buttonCallback=self.buttonCallback,
-            editCallback=self.editCallback,
-            focusCallback=self.focusCallback,
-        )
-        screen._triggerEditCallback("")
-
-        return screen.display()
 
     def displayAirport(self, airport: Airport | int, passengers=None, rew=None):
         if isinstance(airport, int):

@@ -5,8 +5,10 @@ import threading
 from renderer import Renderer
 import tui
 from utils import Key
+from airport import Airport
 
-AIRPORT_SIZE = 20
+SATELITE_SIZE = 5
+HUB_SIZE = 10
 FIX_PRICE = 5
 
 
@@ -18,44 +20,6 @@ def distance(a: tuple[int, int], b: tuple[float, float]):
 
 def reward(people, distance):
     return int(distance * 0.9 + people * 0.1)
-
-
-class Airport:
-    x: int
-    y: int
-    angle: int
-    name: str
-    index: int
-    game: "Game"
-    # index -> number
-    passengers: dict[int, int]
-
-    def __init__(self, game: "Game"):
-        self.game = game
-
-        for _ in range(10):
-            x = random.randint(0, game.mapSize)
-            y = random.randint(0, game.mapSize)
-            # check for collisions with other airports
-
-            succes = True
-            for other in game.airports:
-                dst = distance((other.x, other.y), (x, y))
-                if dst < AIRPORT_SIZE:
-                    succes = False
-                    break
-
-            if not succes:
-                continue
-
-            self.x = x
-            self.y = y
-            self.angle = random.randint(0, 360)
-            self.index = len(game.airports)
-            self.passengers = {}
-            self.name = f"Lotnisko costam {self.index}"
-            self.game.airports.append(self)
-            break
 
 
 class Plane:
@@ -95,10 +59,10 @@ class Plane:
             self.passengers[ap][0] += passengers
             self.passengers[ap][1] += money
 
-            data["action"] = "close"
+            c.update(self.generateTUI())
         elif action == "selAirport":
             data["dest"] = self.displayAirportList(data["dest"])
-            data["action"] = "close"
+            c._triggerEditCallback("dest")
 
         elif action == "fuel_buy":
             liters = int(data["fuel_l"])
@@ -158,6 +122,7 @@ class Plane:
                 + "║"
             )
 
+    # ensure fuel_cost and focus_l are within bounds and are ints
     def focusCallback(self, c: tui.TUI, previous: str):
         def clampInt(value: str, minimum: int, maximum: int) -> int:
             if not value.isdecimal():
@@ -267,11 +232,13 @@ class Plane:
             passengers = self.game.airports[self.airport].passengers[airport.index]
         if rew is None:
             rew = reward(passengers, dst)
+
         return (
             f"{{spacer}}{airport.name:20}{{spacer}}"
-            f"{passengers:4} os. {{spacer}}"
-            f"{rew:4} PLN"
-            f"{{spacer}}{dst:6.0f} km{{spacer}}"
+            + (f"{passengers:4} os." if rew > 0 else "    BRAK")
+            + "{spacer}"
+            + (f"{rew:4} PLN" if rew > 0 else "    BRAK")
+            + f"{{spacer}}{dst:6.0f} km{{spacer}}"
         )
 
     def displayAirportList(self, dest=None):
@@ -308,7 +275,7 @@ class Game:
     def __init__(self, num: int, mapSize: int):
         self.num = num
         self.mapSize = mapSize
-        self.generate()
+        self.generate(num, mapSize)
         self.player = Plane(
             self.airports[0].x, self.airports[0].y, self.airports[0].angle, 100, self, 0
         )
@@ -323,22 +290,99 @@ class Game:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
 
-    def generate(self):
-        # spawn airports
-        for i in range(self.num):
-            Airport(self)
-        # create routes
-        for i in range(len(self.airports)):
-            ap = self.airports[i]
-            for _ in range(3):
-                goal = random.randint(0, len(self.airports))
-                if goal == ap.index:
+    def generate(self, num: int, mapSize: int):
+        def isValid(x, y, size=SATELITE_SIZE) -> bool:
+            for airport in self.airports:
+                s = max(size, HUB_SIZE if airport.kind == "hub" else SATELITE_SIZE)
+                if distance((x, y), (airport.x, airport.y)) < s:
+                    return False
+            return True
+
+        def spawn(kind):
+            for _ in range(5):
+                x = random.randint(5, mapSize - 5)
+                y = random.randint(5, mapSize - 5)
+                if not isValid(x, y, HUB_SIZE if kind == "hub" else SATELITE_SIZE):
                     continue
-                ap.passengers[goal] = random.randint(10, 100)
+
+                angle = random.randint(0, 360)
+                name = f"Lotnisko {len(self.airports)}"
+
+                self.airports.append(
+                    Airport(x, y, angle, name, len(self.airports), kind, {})
+                )
+                break
+
+        def nearestHub(x, y):
+            nearestDist = math.inf
+            nearestIdx = 0
+            for ap in self.airports:
+                if ap.kind != "hub":
+                    continue
+                dst = distance((ap.x, ap.y), (x, y))
+                if dst < nearestDist:
+                    nearestDist = dst
+                    nearestIdx = ap.index
+
+            return nearestIdx
+
+        def apWithin(x, y, limit):
+            aps = []
+            for ap in self.airports:
+                dst = distance((ap.x, ap.y), (x, y))
+                if dst < limit:
+                    aps.append(ap.index)
+            return aps
+
+        # 1: spawn hub airports:
+        hubNum = num // 10
+        for i in range(hubNum):
+            spawn("hub")
+
+        # 2: spawn satelite airports:
+        for i in range(num - hubNum):
+            spawn("satelite")
+
+        # 3: generate routes hub <-> hub
+        for i in range(hubNum):
+            other = random.randint(0, hubNum)
+            if other == i:
+                continue
+
+            self.airports[i].passengers[other] = random.randint(100, 150)
+
+        # 4: generate routes satelite <-> nearest hub
+        for i in range(hubNum, len(self.airports)):
+            hub = nearestHub(self.airports[i].x, self.airports[i].y)
+            if hub == i:
+                continue
+
+            self.airports[i].passengers[hub] = random.randint(50, 120)
+            self.airports[hub].passengers[i] = random.randint(50, 120)
+
+        # 4: generate routes satelite <-> random hub
+        for i in range(hubNum, len(self.airports)):
+            for j in range(random.randint(2, 4)):
+                hub = random.randint(0, hubNum)
+                if hub == i:
+                    continue
+
+                self.airports[i].passengers[hub] = random.randint(40, 60)
+                self.airports[hub].passengers[i] = random.randint(40, 60)
+
+        # 5: generate routes satelite <-> nearby satelite
+        for i in range(hubNum, len(self.airports)):
+            aps = apWithin(self.airports[i].x, self.airports[i].y, 30)
+            for ap in random.choices(aps, k=4):
+                if ap == i:
+                    continue
+
+                self.airports[i].passengers[ap] = random.randint(20, 50)
+                self.airports[ap].passengers[i] = random.randint(20, 50)
 
 
 def main():
-    game = Game(10, 100)
+    game = Game(100, 100)
     threading.Thread(target=game.mainLoop).start()
     game.renderer.start()
 

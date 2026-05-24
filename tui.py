@@ -37,6 +37,7 @@ class Line(Formatter):
 
         self.dependencies = self._collectDependencies()
         self.prevData: dict = {}
+        self.dirty = True
 
     def get_value(self, key: str, args, kwargs):  # pyright:ignore
         if key == "action":
@@ -56,9 +57,13 @@ class Line(Formatter):
         return current
 
     def update(self, template: str):
+        if template == self.template:
+            return # no changes
         self.template = template
         self.dependencies = self._collectDependencies()
         self.prevData: dict = {}
+        self.getFields(-1)
+        self.dirty = True
 
     def format_field(self, value, format_spec, field_name=""):
         text = str(value)
@@ -82,8 +87,9 @@ class Line(Formatter):
         return super().format_field(value, format_spec)
 
     def display(self, data: dict, force: bool = False) -> str:
-        changed = force or self._hasChanges(data)
+        changed = force or self.dirty or self._hasChanges(data)
         self.prevData = copy.copy(data)
+        self.dirty = False
 
         if not changed:
             return ""
@@ -296,10 +302,10 @@ class TUI:
         self.putCursor()
 
         while self.data["action"] not in ("submit", "close"):
-            self._restoreCursor()
 
             char = utils.getChar()
 
+            self._restoreCursor()
             self.handleInput(char)
             self.scroll()
             self.render()

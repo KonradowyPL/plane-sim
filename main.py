@@ -145,28 +145,35 @@ class Plane:
             data["fuel_cost"] = str(int(int(data["fuel_l"]) * self.fuelPrice))
         if action == "fuel_cost" and data["fuel_cost"].isdecimal():
             data["fuel_l"] = str(int(int(data["fuel_cost"]) / self.fuelPrice))
+        if action.startswith("dest"):
+            line = c.hash["dest"]
+            line.update(self.displayAirport(int(data["dest"]), 0, 0))
 
     def focusCallback(self, c: tui.TUI, previous: str):
-        # force fuel_cost & fuel_l to be valid numbers:
-        if previous == "fuel_cost":
-            fuel_cost = (
-                int(c.data["fuel_cost"]) if c.data["fuel_cost"].isdecimal() else 0
-            )
-            fuel_cost = max(0, fuel_cost)
-            fuel_cost = min(fuel_cost, self.money)
-            fuel_cost = min(fuel_cost, int(self.maxFuel - self.fuel) * self.fuelPrice)
-            if c.data["fuel_cost"] != str(fuel_cost):
-                c.data["fuel_cost"] = str(fuel_cost)
-                c._triggerEditCallback("fuel_cost")
+        def clampInt(value: str, minimum: int, maximum: int) -> int:
+            if not value.isdecimal():
+                return minimum
+            return max(minimum, min(int(value), maximum))
 
-        if previous == "fuel_l":
-            fuel_l = int(c.data["fuel_l"]) if c.data["fuel_l"].isdecimal() else 0
-            fuel_l = max(0, fuel_l)
-            fuel_l = min(fuel_l, self.maxFuel - self.fuel)
-            fuel_l = min(fuel_l, int(self.money / self.fuelPrice))
-            if c.data["fuel_l"] != str(fuel_l):
-                c.data["fuel_l"] = str(fuel_l)
-                c._triggerEditCallback("fuel_l")
+        fieldLimits = {
+            "fuel_cost": min(
+                self.money,
+                int(self.maxFuel - self.fuel) * self.fuelPrice,
+            ),
+            "fuel_l": min(
+                int(self.maxFuel - self.fuel),
+                int(self.money / self.fuelPrice),
+            ),
+        }
+
+        if previous not in fieldLimits:
+            return
+
+        newValue = clampInt(c.data[previous], 0, fieldLimits[previous])
+
+        if c.data[previous] != str(newValue):
+            c.data[previous] = str(newValue)
+            c._triggerEditCallback(previous)
 
     def displayTUI(self, data={}):
         current = self.game.airports[self.airport]
@@ -176,7 +183,6 @@ class Plane:
         )
 
         # choosedExternal = data.get("dest") in self.passengers.keys()
-        choosedExternal = "dest" in data
 
         dat = [
             "+{spacer:=}+",
@@ -185,7 +191,7 @@ class Plane:
             "║{spacer}║",
             "║ PALIWO{spacer}PIENIĄDZE ║",
             "║ --------------------{spacer}-------------------- ║",
-            "║ Zbiornik: {player.fuel:04} L / {player.maxFuel:04} L [{fuelBar:20}] {fuelPrec:3}% {spacer} {player.money:5.0f} PLN ║",
+            "║ Zbiornik: {player.fuel:04.0f} L / {player.maxFuel:04} L [{fuelBar:20}] {fuelPrec:3}% {spacer} {player.money:5.0f} PLN ║",
             "║ Kup paliwo: {fuel_l:input:number:5} L  -  {fuel_cost:input:number:5} PLN ({player.fuelPrice:1.02f} PLN / L) {action:fuel_buy:KUP} {spacer}║",
             "║{spacer}║",
             "║ KADŁUB SAMOLOTU {spacer}║",
@@ -207,24 +213,26 @@ class Plane:
                 if len(passengerAirports) > 0
                 else ["║{spacer}(brak oczekujących pasażerów na tym lotnisku){spacer}║"]
             ),
-            "+{spacer:=}+",
-            "║{spacer}║",
-            "║{spacer}PASAŻEROWIE NA POKŁADZIE:{spacer}║",
             *(
                 [
+                    "+{spacer:=}+",
+                    "║{spacer}║",
+                    "║{spacer}PASAŻEROWIE NA POKŁADZIE:{spacer}║",
                     "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer} ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
                     "+{spacer:-}+",
-                    "║ {dest:radio:0}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+                    # "║ {dest:radio:0}               {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
                     *[
-                        f"║ {{dest:radio:{airport}}}               {self.displayAirport(self.game.airports[airport], num = data[0], rew = data[1])}║"
+                        f"║ {{dest:radio:{airport}}}               {self.displayAirport(airport,  data[0], data[1])}║"
                         for (airport, data) in self.passengers.items()
                     ],
                     "║{spacer}║",
                 ]
+                if len(self.passengers) > 0
+                else []
             ),
             "+{spacer:=}+",
-            "║{spacer} AKTUALNY CEL LOTU {spacer}║",
-            "║                   {spacer}Wershau             {spacer}  69 os. {spacer} 2137 PLN{spacer}   100 km{spacer}║",
+            "║{spacer}  AKTUALNY CEL LOTU: {spacer}║",
+            "#dest ║{spacer}Brak wybranego lotniska{spacer}║",
             "║{spacer}║",
             "║{action:selAirport: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║",
             "+{spacer:=}+",
@@ -247,12 +255,21 @@ class Plane:
 
         return screen.display()
 
-    def displayAirport(self, airport: Airport, num=None, rew=None):
+    def displayAirport(self, airport: Airport | int, passengers=None, rew=None):
+        if isinstance(airport, int):
+            airport = self.game.airports[airport]
+
+        dst = distance((self.x, self.y), (airport.x, airport.y))
+
+        if passengers is None:
+            passengers = self.game.airports[self.airport].passengers[airport.index]
+        if rew is None:
+            rew = reward(passengers, dst)
         return (
             f"{{spacer}}{airport.name:20}{{spacer}}"
-            f"{num or self.game.airports[self.airport].passengers[airport.index]:4} os. {{spacer}}"
-            f"{rew or reward(self.game.airports[self.airport].passengers[airport.index], distance((self.x,self.y), (airport.x, airport.y))):4} PLN"
-            f"{{spacer}}{ distance((self.x,self.y), (airport.x, airport.y)):6.0f} km{{spacer}}"
+            f"{passengers:4} os. {{spacer}}"
+            f"{rew:4} PLN"
+            f"{{spacer}}{dst:6.0f} km{{spacer}}"
         )
 
     def displayAirportList(self, dest=None):
@@ -293,13 +310,13 @@ class Game:
         self.player = Plane(
             self.airports[0].x, self.airports[0].y, self.airports[0].angle, 100, self, 0
         )
-        # self.renderer = Renderer(self)
+        self.renderer = Renderer(self)
 
     def mainLoop(self):
         try:
             while True:
                 self.player.runStep()
-                # self.renderer.render()
+                self.renderer.render()
         except KeyboardInterrupt:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
@@ -321,7 +338,7 @@ class Game:
 def main():
     game = Game(10, 100)
     threading.Thread(target=game.mainLoop).start()
-    # game.renderer.start()
+    game.renderer.start()
 
 
 if __name__ == "__main__":

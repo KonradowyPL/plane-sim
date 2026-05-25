@@ -10,6 +10,7 @@ SATELITE_SIZE = 5
 HUB_SIZE = 10
 FIX_PRICE = 5
 BASE_FUEL_PRICE = 5
+FUEL_PER_KM = 2
 
 
 def distance(a: tuple[int, int], b: tuple[float, float]):
@@ -19,7 +20,7 @@ def distance(a: tuple[int, int], b: tuple[float, float]):
 
 
 def reward(people, distance):
-    return int((distance * BASE_FUEL_PRICE) + people)
+    return int((distance * BASE_FUEL_PRICE * FUEL_PER_KM * 0.95) + people)
 
 
 class Plane:
@@ -27,24 +28,23 @@ class Plane:
     y: int
     angle: int
     game: "Game"
-    airport: int
+    airport: Airport
     fuel: float
     money: float
     # airport index -> people, money
     passengers: dict[int, list[int]]
 
-    def __init__(self, x: int, y: int, angle: int, fuel: float, game, airport):
+    def __init__(self, x: int, y: int, angle: int, fuel: float, game, airport: Airport):
         self.x = x
         self.y = y
         self.angle = angle
-        self.fuel = fuel
-        self.maxFuel = 150
+        self.fuel = 300 * FUEL_PER_KM
+        self.maxFuel = 300 * FUEL_PER_KM
         self.game = game
         self.airport = airport
         self.passengers = {}
-        self.money = 100
+        self.money = 0
         self.hullPrec = 67
-        self.fuelPrice = 5.2  # fuel price in PLN per L
         self.passengerCount = 0
         self.maxPassengers = 150
 
@@ -53,39 +53,40 @@ class Plane:
             _, ap = action.split("_")
             ap = int(ap)
             # take passengers
-            passengers = self.game.airports[self.airport].passengers.pop(ap)
+            passengers = self.airport.passengers[ap]
+            if self.passengerCount + passengers > self.maxPassengers:
+                return
             other = self.game.airports[ap]
             money = reward(passengers, distance((self.x, self.y), (other.x, other.y)))
             if not self.passengers.get(ap):
                 self.passengers[ap] = [0, 0]
             self.passengers[ap][0] += passengers
             self.passengers[ap][1] += money
+            self.passengerCount += passengers
+            self.airport.passengers.pop(ap)
 
             c.update(self.generateTUI())
         elif action == "selAirport":
             data["dest"] = self.displayAirportList(data["dest"])
-            c._triggerEditCallback("dest")
+            if data['dest'] is not None:
+                c._triggerEditCallback("dest")
 
         elif action == "fuel_buy":
             liters = int(data["fuel_l"])
-            price = liters * self.fuelPrice
+            price = liters * self.airport.fuelPrice
             self.money -= price
             self.fuel += liters
             data["fuel_l"] = data["fuel_cost"] = "0"
             c._triggerEditCallback("")
 
-    def runStep(self):
-        # ask user for destination
-        data = {}
-        while data.get("action") != "submit" or not data.get("dest"):
-            data = self.displayTUI(data)
-
-        # fuel cost
-        newAirport = int(data["dest"])
-        self.airport = newAirport
-        fuelCost = distance(
-            (self.game.airports[newAirport].x, self.game.airports[newAirport].y),
-            (self.x, self.y),
+    def land(self, apIndex):
+        self.airport = self.game.airports[apIndex]
+        fuelCost = (
+            distance(
+                (self.airport.x, self.airport.y),
+                (self.x, self.y),
+            )
+            * FUEL_PER_KM
         )
         self.fuel -= fuelCost
         if self.fuel < 0:
@@ -93,25 +94,36 @@ class Plane:
             exit(0)
 
         # update variables
-        self.x = self.game.airports[self.airport].x
-        self.y = self.game.airports[self.airport].y
-        self.angle = self.game.airports[self.airport].angle
+        self.x = self.airport.x
+        self.y = self.airport.y
+        self.angle = self.airport.angle
 
         # dropoff passengers
-        if self.airport in self.passengers:
-            num, money = self.passengers.pop(self.airport)
+        if self.airport.index in self.passengers:
+            num, money = self.passengers.pop(self.airport.index)
+            self.passengerCount -= num
             self.money += money
+
+    def runStep(self):
+        # ask user for destination
+        data = self.displayTUI()
+
+        # fuel cost
+        newAirport = int(data["dest"])
+        self.land(newAirport)
 
     def editCallback(self, c: tui.TUI, action: str, data):
         data["fuelPrec"] = round(self.fuel / self.maxFuel * 100)
-        data["fuelBar"] = "█" * round(self.fuel / self.maxFuel * 20)
-        data["hullBar"] = "█" * round(self.hullPrec / 100 * 20)
-        data["passengerBar"] = "█" * round(self.passengerCount / self.maxPassengers * 20)
+        data["fuelBar"] = ("█" * round(self.fuel / self.maxFuel * 20)).rjust(20, "_")
+        data["hullBar"] = ("█" * round(self.hullPrec / 100 * 20)).rjust(20, "_")
+        data["passengerBar"] = (
+            "█" * round(self.passengerCount / self.maxPassengers * 20)
+        ).rjust(20, "_")
         data["fixPrice"] = (100 - self.hullPrec) * FIX_PRICE
         if action == "fuel_l" and data["fuel_l"].isdecimal():
-            data["fuel_cost"] = str(int(int(data["fuel_l"]) * self.fuelPrice))
+            data["fuel_cost"] = str(int(int(data["fuel_l"]) * self.airport.fuelPrice))
         if action == "fuel_cost" and data["fuel_cost"].isdecimal():
-            data["fuel_l"] = str(int(int(data["fuel_cost"]) / self.fuelPrice))
+            data["fuel_l"] = str(int(int(data["fuel_cost"]) / self.airport.fuelPrice))
         if action.startswith("dest"):
             line = c.hash["dest"]
             dest = int(data["dest"])
@@ -130,16 +142,16 @@ class Plane:
         def clampInt(value: str, minimum: int, maximum: int) -> int:
             if not value.isdecimal():
                 return minimum
-            return max(minimum, min(int(value), maximum))
+            return int(max(minimum, min(int(value), maximum)))
 
         fieldLimits = {
             "fuel_cost": min(
                 self.money,
-                int(self.maxFuel - self.fuel) * self.fuelPrice,
+                int(self.maxFuel - self.fuel) * self.airport.fuelPrice,
             ),
             "fuel_l": min(
                 int(self.maxFuel - self.fuel),
-                int(self.money / self.fuelPrice),
+                int(self.money / self.airport.fuelPrice),
             ),
         }
 
@@ -152,7 +164,7 @@ class Plane:
             c.data[previous] = str(newValue)
             c._triggerEditCallback(previous)
 
-    def displayTUI(self, data={}):
+    def displayTUI(self):
         return tui.TUI(
             self.generateTUI(),
             {
@@ -160,7 +172,6 @@ class Plane:
                 "player": self,
                 "fuel_l": "0",
                 "fuel_cost": "0",
-                **data,
             },
             buttonCallback=self.buttonCallback,
             editCallback=self.editCallback,
@@ -168,25 +179,24 @@ class Plane:
         ).display()
 
     def generateTUI(self):
-        current = self.game.airports[self.airport]
-        f = filter(lambda ap: (ap.index in current.passengers), self.game.airports)
+        f = filter(lambda ap: (ap.index in self.airport.passengers), self.game.airports)
         passengerAirports = sorted(
             f,
             key=lambda a: reward(
+                self.airport.passengers[a.index],
                 distance((a.x, a.y), (self.x, self.y)),
-                self.game.airports[self.airport].passengers[a.index],
             ),
             reverse=True,
         )
         return [
             "+{spacer:=}+",
-            "║{spacer}super misja - lotnisko zaq1@WSX{spacer}║",
+            "║{spacer}super misja - Lotnisko {player.airport.name:20}{spacer}║",
             "+{spacer:=}+",
             "║{spacer}║",
             "║ PALIWO{spacer}PIENIĄDZE ║",
             "║ --------------------{spacer}-------------------- ║",
             "║ Zbiornik: {player.fuel:04.0f} L / {player.maxFuel:04} L [{fuelBar:20}] {fuelPrec:3}% {spacer} {player.money:5.0f} PLN ║",
-            "║ Kup paliwo: {fuel_l:input:number:5} L  -  {fuel_cost:input:number:5} PLN ({player.fuelPrice:1.02f} PLN / L) {action:fuel_buy:KUP} {spacer}║",
+            "║ Kup paliwo: {fuel_l:input:number:5} L  -  {fuel_cost:input:number:5} PLN ({player.airport.fuelPrice:1.02f} PLN / L) {action:fuel_buy:KUP} {spacer}║",
             "║{spacer}║",
             "║ KADŁUB SAMOLOTU {spacer} PASAŻEROWIE ║",
             "║ Stan: {player.hullPrec:3}%  [{hullBar:20}] {action:fix:NAPRAW} - {fixPrice:3} PLN {spacer}"
@@ -238,7 +248,7 @@ class Plane:
         dst = distance((self.x, self.y), (airport.x, airport.y))
 
         if passengers is None:
-            passengers = self.game.airports[self.airport].passengers[airport.index]
+            passengers = self.airport.passengers[airport.index]
         if rew is None:
             rew = reward(passengers, dst)
 
@@ -286,7 +296,12 @@ class Game:
         self.mapSize = mapSize
         self.generate(num, mapSize)
         self.player = Plane(
-            self.airports[0].x, self.airports[0].y, self.airports[0].angle, 100, self, 0
+            self.airports[0].x,
+            self.airports[0].y,
+            self.airports[0].angle,
+            100,
+            self,
+            self.airports[0],
         )
         self.renderer = Renderer(self)
 
@@ -315,8 +330,13 @@ class Game:
                     continue
 
                 angle = random.randint(0, 360)
+                fuelPrice = (
+                    random.uniform(3, 5) if kind == "hub" else random.uniform(4, 6)
+                )
 
-                self.airports.append(Airport(x, y, angle, len(self.airports), kind, {}))
+                self.airports.append(
+                    Airport(x, y, angle, len(self.airports), kind, fuelPrice, {})
+                )
                 break
 
         def nearestHub(x, y):

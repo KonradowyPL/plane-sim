@@ -1,6 +1,6 @@
 import os
 import sys
-
+import math
 
 colors = {
     "RESET": "\x1b[0m",
@@ -24,6 +24,12 @@ colors = {
     "BG_WHITE": "\x1b[47m",
     "BG_RESET": "\x1b[49m",
 }
+
+
+def distance(a: tuple[int | float, int | float], b: tuple[float, float]):
+    dx = a[0] - b[0]
+    dy = a[1] - b[1]
+    return math.sqrt(dx * dx + dy * dy)
 
 
 class Key:
@@ -137,7 +143,7 @@ def getCursorPos() -> tuple[int, int]:
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
 
-    # response format: 
+    # response format:
     # ESC [ rows ; cols R
     try:
         _, pos = response.split("[")

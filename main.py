@@ -5,7 +5,7 @@ import threading
 from renderer import Renderer
 import tui
 from airport import Airport
-
+import time
 SATELITE_SIZE = 5
 HUB_SIZE = 10
 FIX_PRICE = 5
@@ -111,6 +111,7 @@ class Plane:
         # fuel cost
         newAirport = int(data["dest"])
         self.land(newAirport)
+        self.game.renderer.animatePlayer(self.airport)
 
     def editCallback(self, c: tui.TUI, action: str, data):
         data["fuelPrec"] = round(self.fuel / self.maxFuel * 100)
@@ -307,9 +308,14 @@ class Game:
 
     def mainLoop(self):
         try:
-            while True:
-                self.player.runStep()
-                self.renderer.render()
+            # while True:
+            #     self.player.runStep()
+            self.renderer.render()
+            time.sleep(0.1)
+            self.renderer.render()
+            self.renderer.animatePlayer(self.airports[1])
+            # self.renderer.animatePlayer(self.airports[2])
+            # self.renderer.animatePlayer(self.airports[3])
         except KeyboardInterrupt:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
@@ -326,12 +332,12 @@ class Game:
             for _ in range(5):
                 x = random.randint(5, mapSize - 5)
                 y = random.randint(5, mapSize - 5)
-                if not isValid(x, y, HUB_SIZE if kind == "hub" else SATELITE_SIZE):
+                if not isValid(x, y, HUB_SIZE * 2 if kind == "hub" else SATELITE_SIZE):
                     continue
 
                 angle = random.randint(0, 360)
                 fuelPrice = (
-                    random.uniform(3, 5) if kind == "hub" else random.uniform(4, 6)
+                    random.uniform(4, 5) if kind == "hub" else random.uniform(4.5, 6)
                 )
 
                 self.airports.append(

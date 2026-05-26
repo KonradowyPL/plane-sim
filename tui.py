@@ -14,6 +14,7 @@ FIELD_SELECTED = "\x1b[0;96;1m"
 RESET = "\x1b[0m"
 BACKGROUND = RESET
 ERASE = "\x1b[2K"
+BOLD = "\x1b[0;1m"
 
 
 @dataclass(slots=True)
@@ -185,7 +186,7 @@ class Line(Formatter):
         marker = "x" if value == option else " "
         inFocus = self.prevData["focus"] == f"{field_name}:{option}"
         color = FIELD_SELECTED if value == option or inFocus else FIELD
-        return f"{color}({marker}){BACKGROUND}"
+        return f"{color}({marker}){BOLD if inFocus else RESET}"
 
     def _formatCheckbox(self, checked: bool, inFocus: bool) -> str:
         marker = "*" if checked else " "
@@ -195,7 +196,7 @@ class Line(Formatter):
     def _formatButton(self, formatSpec: str, inFocus: bool) -> str:
         _, label = formatSpec.split(":", 1)
         color = FIELD_SELECTED if inFocus else FIELD
-        return f"{FIELD}<{color}{label}{FIELD}>{BACKGROUND}"
+        return f"{FIELD}<{color}{label}{FIELD}>{BOLD if inFocus else RESET}"
 
     def _hasChanges(self, data: dict) -> bool:
         for dependency in self.dependencies:

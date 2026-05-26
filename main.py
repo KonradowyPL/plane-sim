@@ -6,6 +6,7 @@ from renderer import Renderer
 import tui
 from airport import Airport
 import time
+
 SATELITE_SIZE = 5
 HUB_SIZE = 10
 FIX_PRICE = 5
@@ -20,7 +21,7 @@ def distance(a: tuple[int, int], b: tuple[float, float]):
 
 
 def reward(people, distance):
-    return int((distance * BASE_FUEL_PRICE * FUEL_PER_KM * 0.95) + people)
+    return int((distance + people * 0.6) * BASE_FUEL_PRICE * FUEL_PER_KM * 0.6)
 
 
 class Plane:
@@ -68,7 +69,7 @@ class Plane:
             c.update(self.generateTUI())
         elif action == "selAirport":
             data["dest"] = self.displayAirportList(data["dest"])
-            if data['dest'] is not None:
+            if data["dest"] is not None:
                 c._triggerEditCallback("dest")
 
         elif action == "fuel_buy":
@@ -107,11 +108,15 @@ class Plane:
     def runStep(self):
         # ask user for destination
         data = self.displayTUI()
-
+        if data is None:
+            return
         # fuel cost
         newAirport = int(data["dest"])
         self.land(newAirport)
-        self.game.renderer.animatePlayer(self.airport)
+        event = threading.Event()
+        self.game.renderer.animatePlayer(self.airport, event)
+        event.wait()
+        self.game.renderer.render()
 
     def editCallback(self, c: tui.TUI, action: str, data):
         data["fuelPrec"] = round(self.fuel / self.maxFuel * 100)
@@ -305,17 +310,12 @@ class Game:
             self.airports[0],
         )
         self.renderer = Renderer(self)
+        self.renderer.path.append((self.airports[0].x, self.airports[0].y))
 
     def mainLoop(self):
         try:
-            # while True:
-            #     self.player.runStep()
-            self.renderer.render()
-            time.sleep(0.1)
-            self.renderer.render()
-            self.renderer.animatePlayer(self.airports[1])
-            # self.renderer.animatePlayer(self.airports[2])
-            # self.renderer.animatePlayer(self.airports[3])
+            while True:
+                self.player.runStep()
         except KeyboardInterrupt:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
@@ -382,6 +382,7 @@ class Game:
                 continue
 
             self.airports[i].passengers[other] = random.randint(100, 150)
+            self.airports[other].passengers[i] = random.randint(100, 150)
 
         # 4: generate routes satelite <-> nearest hub
         for i in range(hubNum, len(self.airports)):

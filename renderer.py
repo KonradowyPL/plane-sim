@@ -33,6 +33,7 @@ class Renderer:
     game: "main.Game"
     t: Turtle
     running = True
+    path = []
 
     def __init__(self, game):
         self.t = Turtle()
@@ -93,12 +94,20 @@ class Renderer:
         self.t.clear()
         self.t.screen.tracer(0)
 
+        # draw airports
         for airport in self.game.airports:
             self.drawAirport(airport)
 
-        self.t.goto(self.game.player.x, self.game.player.y)
-        self.t.setheading(self.game.player.angle)
+        if len(self.path) > 0:
+            self.t.goto(self.path[0])
+            self.t.pencolor("green")
+            self.t.pendown()
 
+        # draw trail
+        for point in self.path:
+            self.t.goto(point)
+        self.t.setheading(self.game.player.angle)
+        self.t.penup()
         self.t.screen.update()
 
     @mainThread
@@ -108,7 +117,7 @@ class Renderer:
         angle %= 180
         self.t.setpos(airport.x, airport.y)
         self.t.setheading(angle)
-        self.t.color("red" if airport.index == 1 else "black")
+        self.t.pencolor("black")
         # 1 unit == 1km
         RUNWAY_WIDTH = 1
         RUNWAY_LENGTH = 4 if airport.kind == "hub" else 3
@@ -135,28 +144,8 @@ class Renderer:
         self.t.setpos(airport.x, airport.y + (bboxHeight / 2))
         self.t.write(airport.name, font=("Arial", 8, "normal"), align="center")
 
-    @staticmethod
-    def toVector(angle):
-        return (math.cos(angle), math.sin(angle))
-
-    @staticmethod
-    def add(a, b):
-        return (a[0] + b[0], a[1] + b[1])
-
-    @staticmethod
-    def subtract(a, b):
-        return (a[0] - b[0], a[1] - b[1])
-
-    @staticmethod
-    def scale(a, n):
-        return (a[0] * n, a[1] * n)
-
-    @staticmethod
-    def toAngle(a):
-        return math.degrees(math.atan2(a[1], a[0]))
-
     @mainThread
-    def animatePlayer(self, airport):
+    def animatePlayer(self, airport, event: threading.Event | None = None):
         self.t.pencolor("green")
         self.t.pendown()
 
@@ -167,6 +156,8 @@ class Renderer:
         approachPoint1 = self.subtract(runwayPos, self.scale(runwayVector, 25))
         approachPoint2 = self.subtract(runwayPos, self.scale(runwayVector, 7))
 
+        self.path.append(self.t.pos())
+
         # takeoff animation
         for i in range(20):
             self.t.forward(i * 0.05)
@@ -174,6 +165,8 @@ class Renderer:
             time.sleep(0.01)
 
         phase = 1
+
+        self.path.append(self.t.pos())
 
         while True:
             currentPos = self.t.pos()
@@ -200,6 +193,9 @@ class Renderer:
             self.t.left(turn)
             self.t.forward(1)
 
+            if abs(turn) > 1:
+                self.path.append(self.t.pos())
+
             # landing check
             if phase >= 3 and distance(currentPos, runwayPos) < 1:
                 break
@@ -207,5 +203,28 @@ class Renderer:
             self.t.screen.update()
             time.sleep(0.01)
 
+        self.path.append(self.t.pos())
         self.t.penup()
-        
+
+        if event:
+            event.set()
+
+    @staticmethod
+    def toVector(angle):
+        return (math.cos(angle), math.sin(angle))
+
+    @staticmethod
+    def add(a, b):
+        return (a[0] + b[0], a[1] + b[1])
+
+    @staticmethod
+    def subtract(a, b):
+        return (a[0] - b[0], a[1] - b[1])
+
+    @staticmethod
+    def scale(v, n):
+        return (v[0] * n, v[1] * n)
+
+    @staticmethod
+    def toAngle(v):
+        return math.degrees(math.atan2(v[1], v[0]))

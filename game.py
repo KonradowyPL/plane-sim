@@ -1,6 +1,7 @@
 import math
 import random
 import sys
+import os
 
 import tui
 from airport import Airport
@@ -50,13 +51,19 @@ class Game:
         self.player.land(ap)
 
     def main_loop(self) -> None:
-        self.renderer.render()
-        self.renderer.animate_player(self.player.airport)
-        while self.running:
-                self.player.run_step()
-                self.move_num += 1
-        tui.TUI(self.previous_moves, {}).display()
-        self.renderer.stop()
+        try:
+            self.renderer.render()
+            self.renderer.animate_player(self.player.airport)
+            while self.running:
+                    self.player.run_step()
+                    self.move_num += 1
+            tui.TUI(self.previous_moves, {}).display()
+            self.renderer.stop()
+        except KeyboardInterrupt:
+            sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
+            sys.stdout.flush()
+            os._exit(0)
+            
 
     def random_event(self) -> None:
         roll = random.randint(0, 15)

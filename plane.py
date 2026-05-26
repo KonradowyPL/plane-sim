@@ -89,7 +89,7 @@ class Plane:
         self.move_events["distance"] = dist
 
         self.fuel -= fuel_cost
-        self.hull_precision -= random.randint(1, self.game.wind * 4)
+        self.hull_precision -= random.randint(1, self.game.wind * 10)
 
         if self.fuel < 0:
             self.stop("Przegrałeś: Zabrakło ci paliwa")

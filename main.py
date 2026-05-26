@@ -3,7 +3,7 @@ from menu import Menu
 
 import threading
 import sys
-import turtle
+import os
 
 
 def main() -> None:
@@ -14,11 +14,12 @@ def main() -> None:
             game = Game(params)
             threading.Thread(target=game.main_loop, daemon=True).start()
             game.renderer.start()
-            # turtle.Screen().bye()
 
     except KeyboardInterrupt:
         sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
-        turtle.Screen().bye()
+        sys.stdout.flush()
+        os._exit(0)
+        
 
 if __name__ == "__main__":
     main()

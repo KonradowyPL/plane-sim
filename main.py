@@ -12,6 +12,7 @@ HUB_SIZE = 10
 FIX_PRICE = 5
 BASE_FUEL_PRICE = 5
 FUEL_PER_KM = 2
+BANNER = "║                   {spacer}DESTYNACJA          {spacer}       PASAŻERÓW{spacer}        ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║"
 
 
 def distance(a: tuple[int, int], b: tuple[float, float]):
@@ -227,7 +228,7 @@ class Plane:
             "║{spacer}OCZEKUJĄCY PASAŻEROWIE:{spacer}║",
             *(
                 [
-                    "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer}ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
+                    BANNER,
                     "+{spacer:-}+",
                     *[
                         f"║ {{action:take_{airport.index}:Zabież na pokład}}{self.displayAirport(airport)}║"
@@ -243,7 +244,7 @@ class Plane:
                     "+{spacer:=}+",
                     "║{spacer}║",
                     "║{spacer}PASAŻEROWIE NA POKŁADZIE:{spacer}║",
-                    "║                  {spacer}DESTYNACJA           {spacer}PASAŻERÓW{spacer} ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║",
+                    BANNER,
                     "+{spacer:-}+",
                     *[
                         f"║ {{dest:radio:{airport}}}               {self.displayAirport(airport,  data[0], data[1])}║"
@@ -275,7 +276,11 @@ class Plane:
 
         return (
             f"{{spacer}}{{spacer}}{airport.name:20}{{spacer}}{{spacer}}"
-            + (f"{passengers:12} os.{{spacer}}{{spacer}}{rew:12} PLN" if rew > 0 else "{spacer}BRAK PASAŻERÓW DLA TEGO KIERUNKU{spacer}")
+            + (
+                f"{passengers:12} os.{{spacer}}{{spacer}}{rew:12} PLN"
+                if rew > 0
+                else "{spacer}{spacer}BRAK PASAŻERÓW DLA TEGO KIERUNKU"
+            )
             + f"{{spacer}}{{spacer}}{dst:6.0f} km{{spacer}}{{spacer}}"
         )
 
@@ -287,10 +292,11 @@ class Plane:
         data = tui.TUI(
             [
                 "Wszyskie lotniska:",
-                # *[
-                #     f"{{dest:radio:{airport.index}}} {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km)"
-                #     for airport in airports
-                # ],
+                BANNER,
+                *[
+                    f"║ {{dest:radio:{airport.index}}}               {self.displayAirport(airport,self.passengers.get(airport.index, [0])[0],self.passengers.get(airport.index, [0, 0])[1],)}║"
+                    for airport in airports
+                ],
                 "{action:submit:Potwiedź}",
             ],
             {"dest": dest},

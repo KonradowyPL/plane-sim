@@ -122,7 +122,7 @@ class Line(Formatter):
                 if spacerIndex < extraSpaces:
                     spacerCount += 1
                 spacerIndex += 1
-                result += (format_spec or " ") * spacerCount
+                result += (format_spec or "`") * spacerCount
 
             elif field_name is not None and format_spec is not None:
                 obj, _ = self.get_field(field_name, args, kwargs)

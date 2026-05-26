@@ -42,6 +42,7 @@ class Game:
             int(params["max_fuel"]),
             int(params["start_money"]),
             int(params["start_hull"]),
+            int(params["max_passengers"]),
             self.airports[ap],
             self,
         )

@@ -39,6 +39,7 @@ class Plane:
         max_fuel: int,
         money: int,
         hull: int,
+        capacity: int,
         airport: Airport,
         game: "Game",
     ) -> None:
@@ -53,7 +54,7 @@ class Plane:
 
         self.hull_precision = hull
         self.passenger_count = 0
-        self.max_passengers = 150
+        self.max_passengers = capacity
         self.passengers = {}
 
         self.totalPassengers = 0
@@ -196,6 +197,10 @@ class Plane:
             self.move_events["take"] += passengers
 
             c.update(self.generate_tui())
+
+            if c.data["dest"] is None:
+                c.data["dest"] = str(airport_index)
+            c._trigger_edit_callback("dest")
             return
 
         if action == "selAirport":

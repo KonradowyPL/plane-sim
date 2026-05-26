@@ -43,7 +43,7 @@ BASE_FUEL_PRICE = 5
 FUEL_PER_KM = 2
 
 TABLE_HEADER = (
-    "║                   {spacer}DESTYNACJA          {spacer}       PASAŻERÓW{spacer}        "
+    "║ AKCJA             {spacer}DESTYNACJA          {spacer}       PASAŻERÓW{spacer}        "
     "ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║"
 )
 

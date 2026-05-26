@@ -193,19 +193,19 @@ class TUI:
 
         self.scroll(force=True)
 
-        if field_type in ("text", "number"):
-            self.handle_text_input(char)
-            return
-
-        if not char.isprintable():
-            return
+        if field_type == "button":
+            self.handle_button()
 
         if field_type in ("radio", "checkbox"):
             self.handle_selection_input()
             return
 
-        if field_type == "button":
-            self.handle_button()
+        if not char.isprintable():
+            return
+
+        if field_type in ("text", "number"):
+            self.handle_text_input(char)
+            return
 
     def handle_button(self) -> None:
         action = self.current_field_info.name

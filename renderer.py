@@ -1,30 +1,33 @@
 from __future__ import annotations
-import math
-import sys
-from turtle import Screen, Turtle
-import turtle
-from typing import TYPE_CHECKING
-import queue as q
-import threading
+
 import functools
+import math
+import queue
+import threading
 import time
+from typing import TYPE_CHECKING, Callable
+
 from airport import Airport
 from utils import distance
-
+from turtle import Screen, Turtle
 
 if TYPE_CHECKING:
     import main
 
-queue = q.Queue()
+
+MAIN_THREAD_QUEUE: (
+    "queue.Queue[tuple[Callable[..., object], tuple[object, ...], dict[str, object]]]"
+) = queue.Queue()
 
 
-# runs function on main thread
-def mainThread(func):
+def main_thread(func):
+    """run the wrapped function immediately on the main thread, or queue it otherwise."""
+
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
-        global queue
         if threading.current_thread() is not threading.main_thread():
-            return queue.put((func, args, kwargs))  # add to queue
+            MAIN_THREAD_QUEUE.put((func, args, kwargs))
+            return None
         return func(*args, **kwargs)
 
     return wrapper
@@ -32,121 +35,110 @@ def mainThread(func):
 
 class Renderer:
     game: "main.Game"
-    t: Turtle
-    running = True
-    path = []
 
-    def __init__(self, game):
-        self.t = Turtle()
+    def __init__(self, game: "main.Game") -> None:
         self.game = game
+        self.turtle = Turtle()
+        self.path: list[tuple[float, float]] = []
 
-    def start(self):
+    def start(self) -> None:
         self.tick()
-        self.onResize()
-        self.t.screen.getcanvas().bind("<Configure>", self.onResize)
-        self.t.screen.mainloop()
+        self.on_resize()
+        self.turtle.screen.getcanvas().bind("<Configure>", self.on_resize)
+        self.turtle.screen.mainloop()
 
-    def tick(self):
-        self.t.screen.ontimer(self.tick, 50)  # schedule in 50 ms
+    def tick(self) -> None:
+        self.turtle.screen.ontimer(self.tick, 50)
 
-        if not queue.empty():
-            item = queue.get(block=False)
-            item[0](*item[1], **item[2])  # run
+        try:
+            func, args, kwargs = MAIN_THREAD_QUEUE.get_nowait()
+        except queue.Empty:
+            return
 
-    def onResize(self, _=None):
-        self.calculateScale()
+        func(*args, **kwargs)
+
+    def on_resize(self, _event=None) -> None:
+        self.calculate_scale()
         self.render()
 
-    @mainThread
-    def stop(self):
-        turtle.Screen().bye()
+    @main_thread
+    def stop(self) -> None:
+        Screen().bye()
 
-    def calculateScale(self):
-        worldWidth = 100
-        worldHeight = 100
-        screen = self.t.screen
+    def calculate_scale(self) -> None:
+        screen = self.turtle.screen
+        width = screen.window_width()
+        height = screen.window_height()
 
-        # actual window size in pixels
-        windowWidth = screen.window_width()
-        windowHeight = screen.window_height()
+        if height <= 0:
+            return
 
-        windowAspect = windowWidth / windowHeight
-        worldAspect = worldWidth / worldHeight
+        aspect = width / height
+        size = self.game.map_size
 
-        if windowAspect > worldAspect:
-            # window is wider -> extend X range
-            extra = (worldHeight * windowAspect - worldWidth) / 2
-            xmin = -extra
-            xmax = worldWidth + extra
-            ymin = 0
-            ymax = worldHeight
+        if aspect > 1:
+            extraX = size * (aspect - 1) / 2
+            coords = (-extraX, 0, size + extraX, size)
         else:
-            # window is taller -> extend Y range
-            extra = (worldWidth / windowAspect - worldHeight) / 2
-            xmin = 0
-            xmax = worldWidth
-            ymin = -extra
-            ymax = worldHeight + extra
+            extraY = size * (1 / aspect - 1) / 2
+            coords = (0, -extraY, size, size + extraY)
 
-        screen.setworldcoordinates(xmin, ymin, xmax, ymax)
+        screen.setworldcoordinates(*coords)
 
-    @mainThread
-    def render(self, focus=None):
-        print("called with", focus, file=sys.stderr)
-        self.t.clear()
-        self.t.screen.tracer(0)
+    @main_thread
+    def render(self, focus: int | None = None) -> None:
+        self.turtle.clear()
+        self.turtle.screen.tracer(0)
 
-        # draw airports
         for airport in self.game.airports:
-            self.drawAirport(airport, focus)
+            self.draw_airport(airport, focus)
 
-        if len(self.path) > 0:
-            self.t.goto(self.path[0])
-            self.t.pencolor("green")
-            self.t.pendown()
+        if self.path:
+            self.turtle.penup()
+            self.turtle.goto(self.path[0])
+            self.turtle.pencolor("green")
+            self.turtle.pendown()
 
-        # draw trail
-        for point in self.path:
-            self.t.goto(point)
-        self.t.setheading(self.game.player.angle)
-        self.t.penup()
-        self.t.screen.update()
+            for point in self.path:
+                self.turtle.goto(point)
 
-    @mainThread
-    def drawAirport(self, airport: Airport, focus):
-        self.t.penup()
-        angle = airport.angle
-        angle %= 180
-        self.t.setpos(airport.x, airport.y)
-        self.t.setheading(angle)
-        self.t.pencolor(self.airportColor(airport, focus))
-        # 1 unit == 1km
-        RUNWAY_WIDTH = 1
-        RUNWAY_LENGTH = 4 if airport.kind == "hub" else 3
+        self.turtle.setheading(self.game.player.angle)
+        self.turtle.penup()
+        self.turtle.screen.update()
 
-        # draw runway:
-        self.t.left(90)
-        self.t.forward(RUNWAY_WIDTH / 2)
-        self.t.down()
-        self.t.left(90)
-        self.t.forward(RUNWAY_LENGTH / 2)
-        self.t.left(90)
-        self.t.forward(RUNWAY_WIDTH)
-        self.t.left(90)
-        self.t.forward(RUNWAY_LENGTH)
-        self.t.left(90)
-        self.t.forward(RUNWAY_WIDTH)
-        self.t.left(90)
-        self.t.forward(RUNWAY_LENGTH / 2)
-        self.t.penup()
+    @main_thread
+    def draw_airport(self, airport: Airport, focus: int | None) -> None:
+        self.turtle.penup()
+        airport_angle = airport.angle % 180
+        self.turtle.setpos(airport.x, airport.y)
+        self.turtle.setheading(airport_angle)
+        self.turtle.pencolor(self.get_airport_color(airport, focus))
 
-        bboxHeight = abs(math.sin(math.radians(angle)) * RUNWAY_LENGTH) + abs(
-            math.cos(math.radians(angle)) * RUNWAY_WIDTH
+        runway_width = 1
+        runway_length = 4 if airport.kind == "hub" else 3
+
+        self.turtle.left(90)
+        self.turtle.forward(runway_width / 2)
+        self.turtle.down()
+        self.turtle.left(90)
+        self.turtle.forward(runway_length / 2)
+        self.turtle.left(90)
+        self.turtle.forward(runway_width)
+        self.turtle.left(90)
+        self.turtle.forward(runway_length)
+        self.turtle.left(90)
+        self.turtle.forward(runway_width)
+        self.turtle.left(90)
+        self.turtle.forward(runway_length / 2)
+        self.turtle.penup()
+
+        bbox_height = abs(math.sin(math.radians(airport_angle)) * runway_length) + abs(
+            math.cos(math.radians(airport_angle)) * runway_width
         )
-        self.t.setpos(airport.x, airport.y + (bboxHeight / 2))
-        self.t.write(airport.name, font=("Arial", 8, "normal"), align="center")
+        self.turtle.setpos(airport.x, airport.y + bbox_height / 2)
+        self.turtle.write(airport.name, font=("Arial", 8, "normal"), align="center")
 
-    def airportColor(self, airport: Airport, focus: int | None):
+    def get_airport_color(self, airport: Airport, focus: int | None) -> str:
         if airport.index == focus:
             return "#D7263D"  # focused target
         if airport == self.game.player.airport:
@@ -159,91 +151,90 @@ class Renderer:
             return "#5F6B7A"  # hub
         return "#9AA0A6"
 
-    @mainThread
-    def animatePlayer(self, airport, event: threading.Event | None = None):
-        self.t.pencolor("green")
-        self.t.pendown()
+    @main_thread
+    def animate_player(
+        self, airport: Airport, event: threading.Event | None = None
+    ) -> None:
+        self.turtle.pencolor("green")
+        self.turtle.pendown()
 
-        runwayPos = (airport.x, airport.y)
-        runwayHeading = math.radians(airport.angle)
-        runwayVector = self.toVector(runwayHeading)
+        runway_pos = (airport.x, airport.y)
+        runway_heading = math.radians(airport.angle)
+        runway_vector = self._to_vector(runway_heading)
 
-        approachPoint1 = self.subtract(runwayPos, self.scale(runwayVector, 25))
-        approachPoint2 = self.subtract(runwayPos, self.scale(runwayVector, 7))
+        approach_point_1 = self._subtract(runway_pos, self._scale(runway_vector, 25))
+        approach_point_2 = self._subtract(runway_pos, self._scale(runway_vector, 7))
 
-        self.path.append(self.t.pos())
+        self.path.append(self.turtle.pos())
 
-        # takeoff animation
         for i in range(20):
-            self.t.forward(i * 0.05)
-            self.t.screen.update()
+            self.turtle.forward(i * 0.05)
+            self.turtle.screen.update()
             time.sleep(0.01)
 
         phase = 1
-
-        self.path.append(self.t.pos())
+        self.path.append(self.turtle.pos())
 
         while True:
-            currentPos = self.t.pos()
-            currentHeading = self.t.heading()
+            current_pos = self.turtle.pos()
+            current_heading = self.turtle.heading()
 
             if phase == 1:
-                target = approachPoint1
+                target = approach_point_1
             elif phase == 2:
-                target = approachPoint2
+                target = approach_point_2
             else:
-                target = runwayPos
+                target = runway_pos
 
-            if distance(currentPos, target) < 10:
+            if distance(current_pos, target) < 10:
                 phase += 1
                 if not self.game.running:
-                    return # crash plane
+                    return
 
-            # direction to target
-            targetVector = self.subtract(target, currentPos)
-            targetAngle = self.toAngle(targetVector)
+            target_vector = self._subtract(target, current_pos)
+            target_angle = self._to_angle(target_vector)
 
-            # shortest turn
-            turn = (targetAngle - currentHeading + 180) % 360 - 180
+            turn = (target_angle - current_heading + 180) % 360 - 180
             turn = max(-15, min(15, turn))
 
-            self.t.left(turn)
-            self.t.forward(1)
+            self.turtle.left(turn)
+            self.turtle.forward(1)
 
             if abs(turn) > 1:
-                self.path.append(self.t.pos())
+                self.path.append(self.turtle.pos())
 
-            # landing check
-            if phase >= 3 and distance(currentPos, runwayPos) < 1:
+            if phase >= 3 and distance(current_pos, runway_pos) < 1:
                 break
 
-            self.t.screen.update()
+            self.turtle.screen.update()
             time.sleep(0.01)
 
-        self.path.append(self.t.pos())
-        self.t.penup()
+        self.path.append(self.turtle.pos())
+        self.turtle.penup()
 
-        if event:
+        if event is not None:
             event.set()
-        
+
         self.render()
 
     @staticmethod
-    def toVector(angle):
-        return (math.cos(angle), math.sin(angle))
+    def _to_vector(angle: float) -> tuple[float, float]:
+        return math.cos(angle), math.sin(angle)
 
     @staticmethod
-    def add(a, b):
-        return (a[0] + b[0], a[1] + b[1])
+    def _add(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        return a[0] + b[0], a[1] + b[1]
 
     @staticmethod
-    def subtract(a, b):
-        return (a[0] - b[0], a[1] - b[1])
+    def _subtract(
+        a: tuple[float, float], b: tuple[float, float]
+    ) -> tuple[float, float]:
+        return a[0] - b[0], a[1] - b[1]
 
     @staticmethod
-    def scale(v, n):
-        return (v[0] * n, v[1] * n)
+    def _scale(vector: tuple[float, float], factor: float) -> tuple[float, float]:
+        return vector[0] * factor, vector[1] * factor
 
     @staticmethod
-    def toAngle(v):
-        return math.degrees(math.atan2(v[1], v[0]))
+    def _to_angle(vector: tuple[float, float]) -> float:
+        return math.degrees(math.atan2(vector[1], vector[0]))

@@ -26,8 +26,9 @@ syllables = [
     "tra", "tre", "tri", "tro", "tru"
 ]
 
-def generateWord(minSyllables=2, maxSyllables=4):
-    syllableCount = random.randint(minSyllables, maxSyllables)
+
+def generate_word(min_syllables=2, max_syllables=4):
+    syllableCount = random.randint(min_syllables, max_syllables)
     word = ""
 
     for _ in range(syllableCount):
@@ -35,17 +36,18 @@ def generateWord(minSyllables=2, maxSyllables=4):
 
     return word.capitalize()
 
+
 @dataclass(slots=True)
 class Airport:
     x: int
     y: int
     angle: int
     index: int
-    kind:str
-    fuel_price:float
-    # index -> number
+    kind: str
+    fuel_price: float
+    #  airport index -> number
     passengers: dict[int, int]
     name: str = ""
-    
+
     def __post_init__(self):
-        self.name = generateWord()
+        self.name = generate_word()

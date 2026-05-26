@@ -74,7 +74,7 @@ class Plane:
         if self.game.running:
             self.summarise_move()
 
-        self.game.renderer.animatePlayer(self.airport)
+        self.game.renderer.animate_player(self.airport)
 
     def land(self, airport_index: int) -> None:
         destination = self.game.airports[airport_index]
@@ -191,7 +191,7 @@ class Plane:
             data["dest"] = self.display_airport_list(data["dest"])
             c.render(force=True)
             if data["dest"] is not None:
-                c._triggerEditCallback("dest")
+                c._trigger_edit_callback("dest")
             return
 
         if action == "fuel_buy":
@@ -209,14 +209,14 @@ class Plane:
             data["fuel_cost"] = "0"
             self.move_events["fuel"] += liters
 
-            c._triggerEditCallback("")
+            c._trigger_edit_callback("")
             return
 
         if action == "fix" and self.money >= data["fixPrice"]:
             self.money -= data["fixPrice"]
             self.hull_precision = 100
             data["fixPrice"] = 0
-            c._triggerEditCallback("")
+            c._trigger_edit_callback("")
             c.render(force=True)
 
     def edit_callback(self, c: tui.TUI, action: str, data) -> None:
@@ -261,7 +261,7 @@ class Plane:
                 c.update()
 
     def focus_callback(self, c: tui.TUI, previous: str) -> None:
-        current_name = c.currentFieldInfo.name
+        current_name = c.current_field_info.name
 
         if current_name.startswith("dest:"):
             hover = current_name.split(":", 1)[1]
@@ -296,7 +296,7 @@ class Plane:
         new_value = clamp_int(c.data[previous], 0, int(field_limits[previous]))
         if c.data[previous] != str(new_value):
             c.data[previous] = str(new_value)
-            c._triggerEditCallback(previous)
+            c._trigger_edit_callback(previous)
 
     def display_tui(self):
         self._has_btn = False
@@ -308,9 +308,9 @@ class Plane:
                 "fuel_l": "0",
                 "fuel_cost": "0",
             },
-            buttonCallback=self.button_callback,
-            editCallback=self.edit_callback,
-            focusCallback=self.focus_callback,
+            button_callback=self.button_callback,
+            edit_callback=self.edit_callback,
+            focus_callback=self.focus_callback,
         ).display()
 
     def generate_tui(self):

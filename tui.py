@@ -1,420 +1,222 @@
-# TUI == terminal user interface
+# TUI == Terminal User Interface
 from __future__ import annotations
-from string import Formatter
-from dataclasses import dataclass
-import sys
+
 import shutil
+import sys
+from typing import Any
+
 import utils
-import copy
-
-
-TEXT_FIELD = "\x1b[0;100;1m"
-FIELD = "\x1b[0;1;34m"
-FIELD_SELECTED = "\x1b[0;96;1m"
-RESET = "\x1b[0m"
-BACKGROUND = RESET
-ERASE = "\x1b[2K"
-BOLD = "\x1b[0;1m"
-
-
-@dataclass(slots=True)
-class FieldInfo:
-    position: tuple[int, int]
-    width: int
-    kind: str
-    name: str
-
-
-class Line(Formatter):
-
-    def __init__(self, template: str):
-        super().__init__()
-        self.template = ""
-        self.update(template)
-
-    def get_value(self, key: str, args, kwargs):  # pyright:ignore
-        if key == "action":
-            return key
-        current = kwargs
-        for key in key.split("."):
-            if isinstance(current, dict) and key in current:
-                current = current[key]
-            elif (
-                isinstance(current, list)
-                and key.isdecimal()
-                and len(current) > int(key)
-            ):
-                current = current[int(key)]
-            else:
-                return None
-        return current
-
-    def update(self, template: str):
-        if template.startswith("#"):
-            hash, template = template.split(" ", 1)
-            self.hash = hash[1:]
-        else:
-            self.hash = None
-
-        if template == self.template:
-            return  # no changes
-
-        self.template = template
-        self.dependencies = self._collectDependencies()
-        self.prevData: dict = {}
-        self.getFields(-1)
-        self.dirty = True
-
-    def format_field(self, value, format_spec, field_name=""):
-        text = str(value)
-
-        if format_spec.startswith("input:"):
-            return self._formatInput(text, format_spec)
-
-        if format_spec.startswith("radio:"):
-            return self._formatRadio(value, format_spec, field_name)
-
-        if format_spec == "checkbox":
-            return self._formatCheckbox(
-                bool(value), self.prevData["focus"] == field_name
-            )
-
-        if value == "action":
-            return self._formatButton(
-                format_spec, self.prevData["focus"] == format_spec.split(":", 1)[0]
-            )
-
-        return super().format_field(value, format_spec)
-
-    def display(self, data: dict, force: bool = False) -> str:
-        changed = force or self.dirty or self._hasChanges(data)
-        self.prevData = copy.copy(data)
-        self.dirty = False
-
-        if not changed:
-            return ""
-
-        return self.render(data)
-
-    def render(self, data: dict) -> str:
-        rendered = self._format(self.template, **data)
-        return f"{ERASE}{BACKGROUND}{rendered}{RESET}"
-
-    def _format(self, format_string, *args, **kwargs):
-        result = ""
-
-        # spacers
-        totalSpacerWidth = max(shutil.get_terminal_size()[0] - self.width, 0)
-        baseSpacerWidth = totalSpacerWidth // self.spacers if self.spacers > 0 else 0
-        extraSpaces = totalSpacerWidth % self.spacers if self.spacers > 0 else 0
-        spacerIndex = 0
-
-        for literal_text, field_name, format_spec, conversion in self.parse(
-            format_string
-        ):
-            if literal_text:
-                result += literal_text
-
-            if field_name == "spacer":
-                spacerCount = baseSpacerWidth
-
-                # distribute remainder across first N spacers
-                if spacerIndex < extraSpaces:
-                    spacerCount += 1
-                spacerIndex += 1
-                result += (format_spec or " ") * spacerCount
-
-            elif field_name is not None and format_spec is not None:
-                obj, _ = self.get_field(field_name, args, kwargs)
-                obj = self.convert_field(obj, conversion)
-                result += self.format_field(obj, format_spec, field_name)
-
-        return result
-
-    def getFields(self, line: int) -> list[FieldInfo]:
-        fields: list[FieldInfo] = []
-        cursor = 0
-        spacers = 0
-
-        for literalText, fieldName, formatSpec, _ in self.parse(self.template):
-            cursor += len(literalText)
-
-            if fieldName == "spacer":
-                spacers += 1
-                continue
-
-            if not formatSpec or not fieldName:
-                continue
-
-            if formatSpec.startswith("input:"):
-                _, mode, maxLen = formatSpec.split(":")
-                width = int(maxLen)
-                fields.append(FieldInfo((line, cursor), width, mode, fieldName))
-                cursor += width
-            elif formatSpec.startswith("radio:"):
-                option = formatSpec.split(":", 1)[1]
-                fields.append(
-                    FieldInfo((line, cursor + 1), -1, "radio", f"{fieldName}:{option}")
-                )
-                cursor += 3
-            elif formatSpec == "checkbox":
-                fields.append(FieldInfo((line, cursor + 1), -1, "checkbox", fieldName))
-                cursor += 3
-            elif fieldName == "action":
-                fields.append(
-                    FieldInfo(
-                        (line, cursor + 1), -1, "button", formatSpec.split(":", 1)[0]
-                    )
-                )
-                cursor += 2 + len(formatSpec.split(":", 1)[1])
-            # fallback
-            else:
-                cursor += len(self.format_field(0, formatSpec))
-
-        self.width = cursor
-        self.spacers = spacers
-        return fields
-
-    def _formatInput(self, text: str, formatSpec: str) -> str:
-        _, _, maxLen = formatSpec.split(":")
-        width = int(maxLen)
-        padded = text[:width].ljust(width)
-        return f"{TEXT_FIELD}{padded}{BACKGROUND}"
-
-    def _formatRadio(self, value, formatSpec: str, field_name: str) -> str:
-        option = formatSpec.split(":", 1)[1]
-        marker = "x" if value == option else " "
-        inFocus = self.prevData["focus"] == f"{field_name}:{option}"
-        color = FIELD_SELECTED if value == option or inFocus else FIELD
-        return f"{color}({marker}){BOLD if inFocus else RESET}"
-
-    def _formatCheckbox(self, checked: bool, inFocus: bool) -> str:
-        marker = "*" if checked else " "
-        color = FIELD_SELECTED if checked or inFocus else FIELD
-        return f"{color}[{marker}]{BACKGROUND}"
-
-    def _formatButton(self, formatSpec: str, inFocus: bool) -> str:
-        _, label = formatSpec.split(":", 1)
-        color = FIELD_SELECTED if inFocus else FIELD
-        return f"{FIELD}<{color}{label}{FIELD}>{BOLD if inFocus else RESET}"
-
-    def _hasChanges(self, data: dict) -> bool:
-        for dependency in self.dependencies:
-            if ":" in dependency:
-                key, value = dependency.split(":", 1)
-
-                prev = self.get_value(key, [], self.prevData)
-                curr = self.get_value(key, [], data)
-
-                if prev != curr and (prev == value or curr == value):
-                    return True
-
-                continue
-
-            if self.get_value(dependency, [], self.prevData) != self.get_value(
-                dependency, [], data
-            ):
-                return True
-
-        return False
-
-    def _collectDependencies(self) -> set[str]:
-        dependencies: set[str] = set()
-
-        for _, fieldName, formatSpec, _ in self.parse(self.template):
-            if not fieldName:
-                continue
-
-            if formatSpec and formatSpec.startswith("radio:"):
-                option = formatSpec.split(":", 1)[1]
-                dependencies.add(f"{fieldName}:{option}")
-                dependencies.add(f"focus:{fieldName}:{option}")
-            elif fieldName == "action" and formatSpec:
-                dependencies.add(f"focus:{formatSpec.split(':', 1)[0]}")
-            else:
-                dependencies.add(fieldName)
-                dependencies.add(f"focus:{fieldName}")
-
-        return dependencies
+from tui_line import Line, FieldInfo
 
 
 class TUI:
     """
-    lines: list of lines in f-string format
+    Terminal User Interface framework.
+
+    {variable:10} - plain value
     {variable:input:text:20} - where 20 is maximum len
     {variable:input:number:20} - where 20 is maximum len
     {variable:radio:name} - radio button
     {variable:checkbox} - checkbox button
-    {action:actionName:Button Text} - creates button actionName is the value reported in button callbacks
+    {action:actionName:Button Text} - creates button. actionName is the value reported in button callbacks
     {action:submit:Submit} - at least one action:submit is required per form
+    {spacer}, {spacer:=} - ensures that line width will be same as terminal width
+
+    line hash: #header Welcome!
+    accesible later with hash['header']
+
+    Parameters
+    ----------
+    lines: List of template lines.
     data: dict[str -> any]. Although any is allowed, field placeholders have to be string
-    buttonCallback: called when pressing a button
-    buttonCallback(self : TUI, action : str, data : dict)
-    editCallback: called when any input is changed
-    editCallback(self : TUI, fieldName : str, data : dict)
-    focusCallback: called when focus changes
-    focusCallback(self : TUI)
+    button_callback: Called when a button is pressed.
+    edit_callback: Called after any field changes.
+    focus_callback: Called when focus changes.
     """
 
     def __init__(
         self,
         lines: list[str],
-        data: dict,
-        buttonCallback=None,
-        editCallback=None,
-        focusCallback=None,
+        data: dict[str, Any],
+        button_callback=None,
+        edit_callback=None,
+        focus_callback=None,
     ):
-
         self.data = {
             **data,
             "action": None,
             "focus": None,
-            # prepopulate with colors used in formatting
             **utils.colors,
         }
-        self.lines = []
-        self.currentFieldIndex = 0
-        self.inFieldPos = 0
-        self.scrollIndex = 0
-        self._prevScrollIndex = 0
-        self.size = (0, 0)
-        self.buttonCallback = buttonCallback
-        self.editCallback = editCallback
-        self.focusCallback = focusCallback
-        self.update(lines)
-        self.focusField(0)
 
-    def update(self, lines: list[str] | None = None):
+        self.lines: list[Line] = []
+        self.fields: list[FieldInfo] = []
+        self.hash: dict[str, Line] = {}
+
+        self.current_field_index = 0
+        self.current_field_info: FieldInfo
+
+        self.in_field_position = 0
+
+        self.scroll_index = 0
+        self.previous_scroll_index = 0
+
+        self.size = (0, 0)
+
+        self.button_callback = button_callback
+        self.edit_callback = edit_callback
+        self.focus_callback = focus_callback
+
+        self.update(lines)
+        self.focus_field(0)
+
+    def update(self, lines: list[str] | None = None) -> None:
         if lines is not None:
-            # update existing lines
             for index, line in enumerate(lines[: len(self.lines)]):
                 self.lines[index].update(line)
 
-            # append extra lines
             for line in lines[len(self.lines) :]:
                 self.lines.append(Line(line))
 
-            # clear remaining old lines
             for line in self.lines[len(lines) :]:
                 line.update("")
 
-        self.fields: list[FieldInfo] = [
+        self.fields = [
             field
-            for lineIndex, line in enumerate(self.lines)
-            for field in line.getFields(lineIndex)
+            for line_index, line in enumerate(self.lines)
+            for field in line.get_fields(line_index)
         ]
 
         self.hash = {line.hash: line for line in self.lines if line.hash is not None}
-        self.currentFieldIndex = min(self.currentFieldIndex, len(self.fields))
-        self.focusField(self.currentFieldIndex)
-        self._triggerEditCallback("")
 
-    def display(self) -> dict:
+        self.current_field_index = min(
+            self.current_field_index,
+            max(len(self.fields) - 1, 0),
+        )
+
+        self.focus_field(self.current_field_index)
+        self._trigger_edit_callback("")
+
+    def display(self) -> dict[str, Any]:
         sys.stdout.write("\x1b[H\x1b[2J")
 
-        self.focusField(0)
+        self.focus_field(0)
         self.scroll(force=True)
         self.render(force=True)
-        self.putCursor()
+        self.put_cursor()
 
         while self.data["action"] not in ("submit", "close"):
-
             char = utils.getChar()
 
-            self.handleInput(char)
+            self.handle_input(char)
             self.scroll()
             self.render()
-            self.putCursor()
+            self.put_cursor()
 
         sys.stdout.write("\x1b[H\x1b[2J")
         sys.stdout.flush()
 
         return self.data
 
-    def focusField(self, index: int, char: str | None = None):
-        if index < 2 and self.currentFieldIndex == 0 and char:
+    def focus_field(self, index: int, char: str | None = None):
+        if not self.fields:
+            return True
+
+        if index < 2 and self.current_field_index == 0 and char:
             if char == utils.Key.UP:
-                self.scrollIndex -= 1
+                self.scroll_index -= 1
                 return True
-            if char == utils.Key.DOWN and self.scrollIndex < self.currentFieldInfo.position[0] - 20:
-                self.scrollIndex += 1
+
+            if (
+                char == utils.Key.DOWN
+                and self.scroll_index < self.current_field_info.position[0] - 20
+            ):
+                self.scroll_index += 1
                 return True
+
         if not (0 <= index < len(self.fields)):
             return True
 
-        orig = self.data["focus"]
+        previous_focus = self.data["focus"]
 
-        self.currentFieldIndex = index
-        self.currentFieldInfo = self.fields[index]
-        self.data["focus"] = self.currentFieldInfo.name
+        self.current_field_index = index
+        self.current_field_info = self.fields[index]
 
-        if self.currentFieldInfo.kind in ("text", "number"):
-            current = self.data.get(self.currentFieldInfo.name, "")
-            self.inFieldPos = len(current)
+        self.data["focus"] = self.current_field_info.name
+
+        if self.current_field_info.kind in ("text", "number"):
+            current = self.data.get(self.current_field_info.name, "")
+            self.in_field_position = len(current)
         else:
-            self.inFieldPos = 0
+            self.in_field_position = 0
 
-        if self.focusCallback is not None:
-            self.focusCallback(self, orig)
+        if self.focus_callback is not None:
+            self.focus_callback(self, previous_focus)
 
-    def putCursor(self):
-        line, column = self.currentFieldInfo.position
-        position = line - self.scrollIndex
+    def put_cursor(self) -> None:
+        if self.current_field_info is None:
+            return
+
+        line, column = self.current_field_info.position
+        visible_position = line - self.scroll_index
+
         sys.stdout.write("\x1b[H")
 
-        if position > 0:
-            sys.stdout.write(f"\x1b[{position}B")
+        if visible_position > 0:
+            sys.stdout.write(f"\x1b[{visible_position}B")
 
-        sys.stdout.write(f"\x1b[{column + self.inFieldPos}C")
+        sys.stdout.write(f"\x1b[{column + self.in_field_position}C")
         sys.stdout.flush()
 
-    def changeInupt(self, diff=1, char: str | None = None):
-        h = self.currentFieldInfo.position[0]
-        while self.currentFieldInfo.position[0] == h:
-            if self.focusField(self.currentFieldIndex + diff, char):
-                return
-
-    def handleInput(self, char: str):
+    def handle_input(self, char: str) -> None:
         if char == utils.Key.UP:
-            self.changeInupt(-1, char)
-            return
-        elif char == utils.Key.DOWN:
-            self.changeInupt(1, char)
-            return
-        elif char == utils.Key.LEFT and self.inFieldPos <= 0:
-            self.focusField(self.currentFieldIndex - 1)
+            self._change_input(-1, char)
             return
 
-        elif char == utils.Key.RIGHT and (
-            self.inFieldPos < 0
-            or self.currentFieldInfo.width <= 0
-            or self.inFieldPos == len(self.data[self.currentFieldInfo.name])
+        if char == utils.Key.DOWN:
+            self._change_input(1, char)
+            return
+
+        if char == utils.Key.LEFT and self.in_field_position <= 0:
+            self.focus_field(self.current_field_index - 1)
+            return
+
+        if char == utils.Key.RIGHT and (
+            self.in_field_position < 0
+            or self.current_field_info.width <= 0
+            or self.in_field_position == len(self.data[self.current_field_info.name])
         ):
-            self.focusField(self.currentFieldIndex + 1)
+            self.focus_field(self.current_field_index + 1)
             return
 
-        fieldType = self.currentFieldInfo.kind
+        field_type = self.current_field_info.kind
 
         self.scroll(force=True)
 
-        if fieldType in ("text", "number"):
-            self.handleTextInput(char)
-        elif not char.isprintable():
+        if field_type in ("text", "number"):
+            self.handle_text_input(char)
             return
-        elif fieldType in ("radio", "checkbox"):
-            self.handleSelectionInput()
-        elif fieldType == "button":
-            self.handleButton()
 
-    def handleButton(self):
-        action = self.currentFieldInfo.name
+        if not char.isprintable():
+            return
+
+        if field_type in ("radio", "checkbox"):
+            self.handle_selection_input()
+            return
+
+        if field_type == "button":
+            self.handle_button()
+
+    def handle_button(self) -> None:
+        action = self.current_field_info.name
+
         self.data["action"] = action
 
-        if self.buttonCallback and action != "submit":
-            self.buttonCallback(self, action, self.data)
+        if self.button_callback and action != "submit":
+            self.button_callback(self, action, self.data)
 
-    def handleSelectionInput(self):
-        field = self.currentFieldInfo
+    def handle_selection_input(self) -> None:
+        field = self.current_field_info
 
         if field.kind == "radio":
             key, value = field.name.split(":", 1)
@@ -423,93 +225,112 @@ class TUI:
         elif field.kind == "checkbox":
             self.data[field.name] = not self.data[field.name]
 
-        self._triggerEditCallback(field.name)
+        self._trigger_edit_callback(field.name)
 
-    def handleTextInput(self, char: str):
-        field = self.currentFieldInfo
+    def handle_text_input(self, char: str) -> None:
+        field = self.current_field_info
         key = field.name
 
         text = self.data[key]
 
-        # moving cursor
         if char == utils.Key.LEFT:
-            self.inFieldPos -= 1
+            self.in_field_position -= 1
+
         elif char == utils.Key.RIGHT:
-            self.inFieldPos += 1
+            self.in_field_position += 1
 
-        # deletion
         elif char == utils.Key.BACKSPACE:
-            if self.inFieldPos > 0:
-                text = text[: self.inFieldPos - 1] + text[self.inFieldPos :]
-                self.inFieldPos -= 1
-        elif char == utils.Key.DELETE:
-            text = text[: self.inFieldPos] + text[self.inFieldPos + 1 :]
+            if self.in_field_position > 0:
+                text = (
+                    text[: self.in_field_position - 1] + text[self.in_field_position :]
+                )
+                self.in_field_position -= 1
 
-        elif self.isInvalidChar(char):
+        elif char == utils.Key.DELETE:
+            text = text[: self.in_field_position] + text[self.in_field_position + 1 :]
+
+        elif self.is_invalid_char(char):
             return
+
         else:
             if len(text) >= field.width:
                 return
 
-            text = text[: self.inFieldPos] + char + text[self.inFieldPos :]
-            self.inFieldPos += 1
+            text = (
+                text[: self.in_field_position] + char + text[self.in_field_position :]
+            )
+            self.in_field_position += 1
 
-        # prevent from creating invalid numbers
         if field.kind == "number" and text:
             text = text[0] + text[1:].replace("-", "")
 
         self.data[key] = text
 
-        self.inFieldPos = max(0, self.inFieldPos)
-        self.inFieldPos = min(self.inFieldPos, len(text))
-        self.inFieldPos = min(self.inFieldPos, field.width)
+        self.in_field_position = max(0, self.in_field_position)
+        self.in_field_position = min(self.in_field_position, len(text))
+        self.in_field_position = min(self.in_field_position, field.width)
 
-        self._triggerEditCallback(key)
+        self._trigger_edit_callback(key)
 
-    def isInvalidChar(self, char: str) -> bool:
-        fieldType = self.currentFieldInfo.kind
+    def is_invalid_char(self, char: str) -> bool:
+        field_type = self.current_field_info.kind
 
-        if fieldType == "text":
+        if field_type == "text":
             return len(char) != 1 or not char.isprintable()
 
-        if fieldType == "number":
-            # allow typing minus sign as first char
-            return not char.isdecimal() and not (self.inFieldPos == 0 and char == "-")
+        if field_type == "number":
+            return not char.isdecimal() and not (
+                self.in_field_position == 0 and char == "-"
+            )
 
-        return True  # else: assume invalid
+        return True
 
-    def scroll(self, force=False):
-        size = shutil.get_terminal_size().lines
-        cursorIndex = self.currentFieldInfo.position[0] - self.scrollIndex
+    def scroll(self, force: bool = False) -> None:
+        terminal_height = shutil.get_terminal_size().lines
+        cursor_index = self.current_field_info.position[0] - self.scroll_index
+
         margin = 7
 
-        if cursorIndex < margin:
-            self.scrollIndex -= margin - cursorIndex
+        if cursor_index < margin:
+            self.scroll_index -= margin - cursor_index
 
-        if cursorIndex >= size - margin and (force or self.currentFieldIndex > 0):
-            self.scrollIndex += cursorIndex - (size - margin - 1)
+        if cursor_index >= terminal_height - margin and (
+            force or self.current_field_index > 0
+        ):
+            self.scroll_index += cursor_index - (terminal_height - margin - 1)
 
-        self.scrollIndex = min(self.scrollIndex, len(self.lines) - size)
-        self.scrollIndex = max(self.scrollIndex, 0)
+        self.scroll_index = min(
+            self.scroll_index,
+            len(self.lines) - terminal_height,
+        )
 
-    def render(self, force: bool = False):
+        self.scroll_index = max(self.scroll_index, 0)
+
+    def render(self, force: bool = False) -> None:
         sys.stdout.write("\x1b[H")
 
         size = shutil.get_terminal_size()
-        # did something change?
-        if self.scrollIndex != self._prevScrollIndex or self.size != size:
-            # force rendering everything
+
+        if self.scroll_index != self.previous_scroll_index or self.size != size:
             force = True
             self.size = size
 
-        renderRange = self.lines[self.scrollIndex : self.scrollIndex + size.lines]
-        output = "\n".join(line.display(self.data, force) for line in renderRange)
+        render_range = self.lines[self.scroll_index : self.scroll_index + size.lines]
 
-        self._prevScrollIndex = self.scrollIndex
+        output = "\n".join(line.display(self.data, force) for line in render_range)
+
+        self.previous_scroll_index = self.scroll_index
 
         sys.stdout.write(output)
         sys.stdout.flush()
 
-    def _triggerEditCallback(self, fieldName: str):
-        if self.editCallback:
-            self.editCallback(self, fieldName, self.data)
+    def _change_input(self, diff: int = 1, char: str | None = None) -> None:
+        line = self.current_field_info.position[0]
+
+        while self.current_field_info.position[0] == line:
+            if self.focus_field(self.current_field_index + diff, char):
+                return
+
+    def _trigger_edit_callback(self, field_name: str) -> None:
+        if self.edit_callback:
+            self.edit_callback(self, field_name, self.data)

@@ -60,6 +60,7 @@ class Game:
                     self.move_num += 1
             tui.TUI(self.previous_moves, {}).display()
             self.renderer.stop()
+            os.execv(sys.executable, [sys.executable] + sys.argv)
         except KeyboardInterrupt:
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
             sys.stdout.flush()

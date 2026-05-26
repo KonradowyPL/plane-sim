@@ -1,5 +1,6 @@
 from __future__ import annotations
 import math
+import sys
 from turtle import Screen, Turtle
 import turtle
 from typing import TYPE_CHECKING
@@ -90,13 +91,14 @@ class Renderer:
         screen.setworldcoordinates(xmin, ymin, xmax, ymax)
 
     @mainThread
-    def render(self):
+    def render(self, focus=None):
+        print("called with", focus, file=sys.stderr)
         self.t.clear()
         self.t.screen.tracer(0)
 
         # draw airports
         for airport in self.game.airports:
-            self.drawAirport(airport)
+            self.drawAirport(airport, focus)
 
         if len(self.path) > 0:
             self.t.goto(self.path[0])
@@ -111,13 +113,13 @@ class Renderer:
         self.t.screen.update()
 
     @mainThread
-    def drawAirport(self, airport: Airport):
+    def drawAirport(self, airport: Airport, focus):
         self.t.penup()
         angle = airport.angle
         angle %= 180
         self.t.setpos(airport.x, airport.y)
         self.t.setheading(angle)
-        self.t.pencolor("black")
+        self.t.pencolor(self.airportColor(airport, focus))
         # 1 unit == 1km
         RUNWAY_WIDTH = 1
         RUNWAY_LENGTH = 4 if airport.kind == "hub" else 3
@@ -143,6 +145,19 @@ class Renderer:
         )
         self.t.setpos(airport.x, airport.y + (bboxHeight / 2))
         self.t.write(airport.name, font=("Arial", 8, "normal"), align="center")
+
+    def airportColor(self, airport: Airport, focus: int | None):
+        if airport.index == focus:
+            return "#D7263D"  # focused target
+        if airport == self.game.player.airport:
+            return "#1F9D55"  # current location
+        if airport.index in self.game.player.passengers:
+            return "#2563EB"  # onboard destination
+        if airport.index in self.game.player.airport.passengers:
+            return "#D97706"  # waiting passengers
+        if airport.kind == "hub":
+            return "#5F6B7A"  # hub
+        return "#9AA0A6"
 
     @mainThread
     def animatePlayer(self, airport, event: threading.Event | None = None):

@@ -143,8 +143,19 @@ class Plane:
                 + "║"
             )
 
-    # ensure fuel_cost and focus_l are within bounds and are ints
     def focusCallback(self, c: tui.TUI, previous: str):
+        print(c.currentFieldInfo.name, previous, file=sys.stderr)
+        # highlight airport
+        if c.currentFieldInfo.name.startswith("dest:"):
+            hover = c.currentFieldInfo.name.split(":", 1)[1]
+            self.game.renderer.render(int(hover))
+        elif c.currentFieldInfo.name.startswith("take_"):
+            hover = c.currentFieldInfo.name.split("_", 1)[1]
+            self.game.renderer.render(int(hover))
+        elif (previous or "").startswith("dest:") or (previous or "").startswith("take_"):
+            self.game.renderer.render(None)
+
+        # ensure fuel_cost and focus_l are within bounds and are ints
         def clampInt(value: str, minimum: int, maximum: int) -> int:
             if not value.isdecimal():
                 return minimum

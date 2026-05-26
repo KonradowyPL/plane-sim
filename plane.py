@@ -66,7 +66,6 @@ class Plane:
             "take": 0,
             "start": airport,
         }
-        self._has_btn = False
 
     def run_step(self) -> None:
         data = self.display_tui()
@@ -209,6 +208,10 @@ class Plane:
             if data["dest"] is not None:
                 c._trigger_edit_callback("dest")
             return
+        
+        if action == "fly":
+            if data['dest'] is not None:
+                data['action'] = 'submit'
 
         if action == "fuel_buy":
             liters = int(data["fuel_l"])
@@ -266,16 +269,7 @@ class Plane:
                 )
                 + "║"
             )
-
-            if not self._has_btn:
-                line = c.hash["btn"]
-                line.update(
-                    "║{action:selAirport: Zobacz Wszystkie lotniska }          "
-                    "{action:submit: WYLOT }{spacer}║"
-                )
-                self._has_btn = True
-                c.update()
-
+            
     def focus_callback(self, c: tui.TUI, previous: str) -> None:
         current_name = c.current_field_info.name
 
@@ -315,7 +309,6 @@ class Plane:
             c._trigger_edit_callback(previous)
 
     def display_tui(self):
-        self._has_btn = False
         return tui.TUI(
             self.generate_tui(),
             {
@@ -402,7 +395,7 @@ class Plane:
                 "║{spacer}  AKTUALNY CEL LOTU: {spacer}║",
                 "#dest ║{spacer}Brak wybranego lotniska{spacer}║",
                 "║{spacer}║",
-                "#btn ║{action:selAirport: Zobacz Wszystkie lotniska }{spacer}║",
+                "║{action:selAirport: Zobacz Wszystkie lotniska }     {action:fly: WYLOT }{spacer}║",
                 "+{spacer:=}+",
             ]
         )

@@ -4,14 +4,14 @@ import tui
 class Menu:
     def __init__(self):
         self.data = {
-            "airplane_name": "Super misja",
+            "airplane_name": "",
             "map_size": "100",
             "airport_count": "30",
             "start_fuel": "600",
             "max_fuel": "600",
             "start_money": "0",
             "start_hull": "100",
-            "win_money": "5000",
+            "win_passengers": "1000",
             "start_x": "50",
             "start_y": "50",
             "start_angle": "0",
@@ -36,7 +36,7 @@ class Menu:
             "║ Maksymalne paliwo: {max_fuel:input:number:10} L {spacer}║",
             "║ Pieniądze startowe: {start_money:input:number:10} PLN {spacer}║",
             "║ Stan kadłuba: {start_hull:input:number:5} % {spacer}║",
-            "║ Cel finansowy (wygrana): {win_money:input:number:10} PLN {spacer}║",
+            "║ Cel przewiesienia pasażerów (wygrana): {win_passengers:input:number:10} {spacer}║",
             "║{spacer}║",
             "║{action:submit: START GRY }{spacer}║",
             "+{spacer:=}+",
@@ -67,7 +67,7 @@ class Menu:
         data["start_money"] = str(clamp_int(data["start_money"], 0, 10000))
         data["start_hull"] = str(clamp_int(data["start_hull"], 1, 100))
 
-        data["win_money"] = str(clamp_int(data["win_money"], 1, 100000))
+        data["win_passengers"] = str(clamp_int(data["win_passengers"], 1, 100000))
 
         if data["map_size"]:
             map_size = int(data["map_size"])
@@ -85,10 +85,3 @@ class Menu:
             and int(data["start_fuel"]) > int(data["max_fuel"])
         ):
             data["start_fuel"] = data["max_fuel"]
-
-    def button_callback(self, c: tui.TUI, action: str, data):
-        if action == "submit":
-            self.focus_callback(c, "")
-
-
-print(Menu().display())

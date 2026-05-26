@@ -14,40 +14,49 @@ from utils import (
 
 
 class Game:
-    def __init__(self, num: int, map_size: int) -> None:
-        self.num = num
-        self.map_size = map_size
+    def __init__(self, params) -> None:
+        self.num = int(params["airport_count"])
+        self.map_size = int(params["map_size"])
 
-        self.airports: list[Airport] = []
-        self.mission_name = "zupa pomidorowa"
+        self.mission_name = f"Samolot {params['airplane_name']}"
         self.previous_moves: list[str] = []
         self.move_num = 1
         self.running = True
+        self.won = False
         self.wind = 1
+        self.airports: list[Airport] = []
+        self.passenger_goal = int(params["win_passengers"])
 
-        self.generate_world(num, map_size)
+        self.generate_world(self.num, self.map_size)
+
+        x = int(params["start_x"])
+        y = int(params["start_y"])
+        ap = self.nearest_airport(x, y)
 
         self.player = Plane(
-            self.airports[0].x,
-            self.airports[0].y,
-            self.airports[0].angle,
-            100,
+            x,
+            y,
+            int(params["start_angle"]),
+            int(params["start_fuel"]),
+            int(params["max_fuel"]),
+            int(params["start_money"]),
+            int(params["start_hull"]),
+            self.airports[ap],
             self,
-            self.airports[0],
         )
         self.renderer = Renderer(self)
-        self.renderer.path.append((self.airports[0].x, self.airports[0].y))
+        self.renderer.path.append((x, y))
+
+        self.player.land(ap)
 
     def main_loop(self) -> None:
-        try:
-            sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
-            while self.running:
+        self.renderer.render()
+        self.renderer.animate_player(self.player.airport)
+        while self.running:
                 self.player.run_step()
                 self.move_num += 1
-            tui.TUI(self.previous_moves, {}).display()
-        except KeyboardInterrupt:
-            self.renderer.stop()
-            sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
+        tui.TUI(self.previous_moves, {}).display()
+        self.renderer.stop()
 
     def random_event(self) -> None:
         roll = random.randint(0, 15)
@@ -174,3 +183,13 @@ class Game:
             for other_index in random.choices(nearby_airports, k=4):
                 if other_index != airport_index:
                     link(airport_index, other_index, 20, 50)
+
+    def nearest_airport(self, x: int, y: int) -> int:
+        nearest_dist = math.inf
+        nearest_idx = 0
+        for airport in self.airports:
+            dst = distance((airport.x, airport.y), (x, y))
+            if dst < nearest_dist:
+                nearest_dist = dst
+                nearest_idx = airport.index
+        return nearest_idx

@@ -5,7 +5,10 @@ import math
 import queue
 import threading
 import time
+import turtle
 from typing import TYPE_CHECKING, Callable
+import os
+import sys
 
 from airport import Airport
 from utils import distance
@@ -45,6 +48,7 @@ class Renderer:
         self.tick()
         self.on_resize()
         self.turtle.screen.getcanvas().bind("<Configure>", self.on_resize)
+        self.turtle.screen.getcanvas().winfo_toplevel().protocol("WM_DELETE_WINDOW", self.on_close)
         self.turtle.screen.mainloop()
 
     def tick(self) -> None:
@@ -60,6 +64,11 @@ class Renderer:
     def on_resize(self, _event=None) -> None:
         self.calculate_scale()
         self.render()
+    
+    def on_close(self, _event=None) -> None:
+        sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
+        sys.stdout.flush()
+        os._exit(0)
 
     @main_thread
     def stop(self) -> None:
@@ -188,7 +197,7 @@ class Renderer:
 
             if distance(current_pos, target) < 10:
                 phase += 1
-                if not self.game.running:
+                if not self.game.running and not self.game.won:
                     return
 
             target_vector = self._subtract(target, current_pos)

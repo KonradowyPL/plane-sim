@@ -35,31 +35,35 @@ class Plane:
         x: int,
         y: int,
         angle: int,
-        fuel: float,
-        game: "Game",
+        fuel: int,
+        max_fuel: int,
+        money: int,
+        hull: int,
         airport: Airport,
+        game: "Game",
     ) -> None:
         self.x = x
         self.y = y
         self.angle = angle
         self.game = game
-        self.airport = airport
 
-        self.max_fuel = 300 * FUEL_PER_KM
+        self.max_fuel = max_fuel
         self.fuel = min(fuel, self.max_fuel)
-        self.money = 0.0
+        self.money = money
 
-        self.hull_precision = 67
+        self.hull_precision = hull
         self.passenger_count = 0
         self.max_passengers = 150
         self.passengers = {}
+
+        self.totalPassengers = 0
 
         self.move_events = {
             "fuel": 0,
             "money": 0,
             "dropoff": 0,
             "take": 0,
-            "start": self.airport,
+            "start": airport,
         }
         self._has_btn = False
 
@@ -105,7 +109,12 @@ class Plane:
             self.passenger_count -= num
             self.money += money
             self.move_events["dropoff"] += num
+            self.totalPassengers += num
             self.move_events["money"] += money
+
+        if self.totalPassengers >= self.game.passenger_goal:
+            self.stop(f"Wygrałeś: przewiozłeś {self.game.passenger_goal} pasażerów!")
+            self.game.won = True
 
     def summarise_move(self) -> None:
         events = self.move_events
@@ -120,7 +129,7 @@ class Plane:
         if events["fuel"] > 0:
             output.append(
                 f"║ > Kupiono {events['fuel']} L paliwa za "
-                f"{(events['fuel'] * events['start'].fuelPrice):.0f} PLN{{spacer}}║"
+                f"{(events['fuel'] * events['start'].fuel_price):.0f} PLN{{spacer}}║"
             )
 
         if events.get("event"):
@@ -150,11 +159,13 @@ class Plane:
 
     def stop(self, reason: str) -> None:
         self.game.running = False
+        score = int(self.passenger_count / self.game.move_num)
         self.game.previous_moves.extend(
             [
                 "+{spacer:=}+",
                 f"║ RUCH #{self.game.move_num}{{spacer}}║",
                 f"║ {reason}{{spacer}}║",
+                f"║ Wynik: {score}{{spacer}}║",
                 "+{spacer:=}+",
                 "║{action:submit: Wyjdź }{spacer}║",
                 "+{spacer:=}+",

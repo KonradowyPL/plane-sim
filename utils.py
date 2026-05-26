@@ -32,6 +32,22 @@ def distance(a: tuple[int | float, int | float], b: tuple[float, float]):
     return math.sqrt(dx * dx + dy * dy)
 
 
+def reward(people: int, dist: float) -> int:
+    return int((dist + people * 0.6) * BASE_FUEL_PRICE * FUEL_PER_KM * 0.6)
+
+
+SATELLITE_SIZE = 5
+HUB_SIZE = 10
+FIX_PRICE = 5
+BASE_FUEL_PRICE = 5
+FUEL_PER_KM = 2
+
+TABLE_HEADER = (
+    "║                   {spacer}DESTYNACJA          {spacer}       PASAŻERÓW{spacer}        "
+    "ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║"
+)
+
+
 class Key:
     UP = "UP"
     DOWN = "DOWN"

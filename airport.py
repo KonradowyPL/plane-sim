@@ -42,7 +42,7 @@ class Airport:
     angle: int
     index: int
     kind:str
-    fuelPrice:float
+    fuel_price:float
     # index -> number
     passengers: dict[int, int]
     name: str = ""

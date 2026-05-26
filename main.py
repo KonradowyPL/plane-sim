@@ -42,7 +42,7 @@ class Plane:
         self.x = x
         self.y = y
         self.angle = angle
-        self.fuel = 300 * FUEL_PER_KM
+        self.fuel = 1 * FUEL_PER_KM
         self.maxFuel = 300 * FUEL_PER_KM
         self.game = game
         self.airport = airport
@@ -83,7 +83,6 @@ class Plane:
             c.render(force=True)
             if data["dest"] is not None:
                 c._triggerEditCallback("dest")
-            print("wtf why aint it working", file=sys.stderr)
 
         elif action == "fuel_buy":
             liters = int(data["fuel_l"])
@@ -94,6 +93,13 @@ class Plane:
             c._triggerEditCallback("")
             self.moveEvents["fuel"] += liters
 
+        elif action == "fix" and self.money >= data["fixPrice"]:
+            self.money -= data["fixPrice"]
+            self.hullPrec = 100
+            data["fixPrice"] = 0
+            c._triggerEditCallback("")
+            c.render(force=True)
+
     def land(self, apIndex):
         self.airport = self.game.airports[apIndex]
         fuelCost = (
@@ -103,17 +109,20 @@ class Plane:
             )
             * FUEL_PER_KM
         )
-        self.moveEvents["fuel_use"] = fuelCost
+        self.moveEvents["fuel_use"] = min(fuelCost, self.fuel)
         self.moveEvents["distance"] = distance(
             (self.airport.x, self.airport.y),
             (self.x, self.y),
         )
 
         self.fuel -= fuelCost
+        self.hullPrec -= random.randint(0, self.game.wind)
         if self.fuel < 0:
-            print("zabrakło ci paliwa :(")
-            exit(0)
+            return self.stop("Przegrałeś: Zabrakło ci paliwa")
 
+        if self.hullPrec <= 0:
+            return self.stop("Przegrałeś: Samolot ci się rozbił")
+        
         # update variables
         self.x = self.airport.x
         self.y = self.airport.y
@@ -138,9 +147,9 @@ class Plane:
         newAirport = int(data["dest"])
 
         self.land(newAirport)
-        self.summariseMove()
+        if self.game.running:
+            self.summariseMove()
         self.game.renderer.animatePlayer(self.airport)
-
 
     def summariseMove(self):
         data = self.moveEvents
@@ -180,11 +189,13 @@ class Plane:
         self.game.previousMoves.extend(string)
 
     def editCallback(self, c: tui.TUI, action: str, data):
-        data["fuelPrec"] = round(self.fuel / self.maxFuel * 100)
-        data["fuelBar"] = ("█" * round(self.fuel / self.maxFuel * 20)).ljust(20, "_")
-        data["hullBar"] = ("█" * round(self.hullPrec / 100 * 20)).ljust(20, "_")
+        data["fuelPrec"] = math.ceil(self.fuel / self.maxFuel * 100)
+        data["fuelBar"] = ("█" * math.ceil(self.fuel / self.maxFuel * 20)).ljust(
+            20, "_"
+        )
+        data["hullBar"] = ("█" * math.ceil(self.hullPrec / 100 * 20)).ljust(20, "_")
         data["passengerBar"] = (
-            "█" * round(self.passengerCount / self.maxPassengers * 20)
+            "█" * math.ceil(self.passengerCount / self.maxPassengers * 20)
         ).ljust(20, "_")
         data["fixPrice"] = (100 - self.hullPrec) * FIX_PRICE
         if action == "fuel_l" and data["fuel_l"].isdecimal():
@@ -212,7 +223,6 @@ class Plane:
                 c.update()
 
     def focusCallback(self, c: tui.TUI, previous: str):
-        print(c.currentFieldInfo.name, previous, file=sys.stderr)
         # highlight airport
         if c.currentFieldInfo.name.startswith("dest:"):
             hover = c.currentFieldInfo.name.split(":", 1)[1]
@@ -352,7 +362,6 @@ class Plane:
         )
 
     def displayAirportList(self, dest=None):
-        print("displaying airport list", file=sys.stderr)
         airports = sorted(
             self.game.airports, key=lambda a: distance((a.x, a.y), (self.x, self.y))
         )
@@ -368,8 +377,20 @@ class Plane:
             ],
             {"dest": dest},
         ).display()
-        print("exiting airport list", file=sys.stderr)
         return data["dest"]
+
+    def stop(self, reason: str):
+        self.game.running = False
+
+        string = [
+            "+{spacer:=}+",
+            f"║ RUCH #{self.game.moveNum}{{spacer}}║",
+            f"║ {reason}{{spacer}}║",
+            "+{spacer:=}+",
+            "║{action:submit: Wyjdź }{spacer}║",
+            "+{spacer:=}+",
+        ]
+        self.game.previousMoves.extend(string)
 
 
 class Game:
@@ -382,6 +403,8 @@ class Game:
     missionName = "zupa pomidorowa"
     previousMoves = []
     moveNum = 1
+    running = True
+    wind = 1
 
     def __init__(self, num: int, mapSize: int):
         self.num = num
@@ -401,9 +424,10 @@ class Game:
     def mainLoop(self):
         try:
             sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
-            while True:
+            while self.running:
                 self.player.runStep()
                 self.moveNum += 1
+            tui.TUI(self.previousMoves, {}).display()
         except KeyboardInterrupt:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")

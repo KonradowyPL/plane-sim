@@ -196,6 +196,8 @@ class Renderer:
 
             if distance(currentPos, target) < 10:
                 phase += 1
+                if not self.game.running:
+                    return # crash plane
 
             # direction to target
             targetVector = self.subtract(target, currentPos)

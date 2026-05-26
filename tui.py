@@ -283,7 +283,6 @@ class TUI:
         self.focusCallback = focusCallback
         self.update(lines)
         self.focusField(0)
-        print("ZUPA POMIDOROWA",self.currentFieldInfo, file=sys.stderr)
 
     def update(self, lines: list[str] | None = None):
         if lines is not None:

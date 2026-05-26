@@ -211,6 +211,7 @@ class Plane:
             reverse=True,
         )
         return [
+            *[f"ząb zupa ząbowa {i}" for i in range(200)],
             "+{spacer:=}+",
             "║{spacer}super misja - Lotnisko {player.airport.name:20}{spacer}║",
             "+{spacer:=}+",

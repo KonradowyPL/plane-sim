@@ -122,7 +122,7 @@ class Line(Formatter):
                 if spacerIndex < extraSpaces:
                     spacerCount += 1
                 spacerIndex += 1
-                result += (format_spec or "`") * spacerCount
+                result += (format_spec or " ") * spacerCount
 
             elif field_name is not None and format_spec is not None:
                 obj, _ = self.get_field(field_name, args, kwargs)
@@ -281,8 +281,9 @@ class TUI:
         self.buttonCallback = buttonCallback
         self.editCallback = editCallback
         self.focusCallback = focusCallback
-
         self.update(lines)
+        self.focusField(0)
+        print("ZUPA POMIDOROWA",self.currentFieldInfo, file=sys.stderr)
 
     def update(self, lines: list[str]):
         # update existing lines
@@ -311,13 +312,15 @@ class TUI:
     def display(self) -> dict:
         sys.stdout.write("\x1b[H\x1b[2J")
 
+        self.focusField(0)
+        self.scroll(force=True)
         self.render(force=True)
         self.putCursor()
 
         while self.data["action"] not in ("submit", "close"):
 
             char = utils.getChar()
-            
+
             self.handleInput(char)
             self.scroll()
             self.render()
@@ -328,9 +331,16 @@ class TUI:
 
         return self.data
 
-    def focusField(self, index: int):
+    def focusField(self, index: int, char: str | None = None):
+        if index < 2 and self.currentFieldIndex == 0 and char:
+            if char == utils.Key.UP:
+                self.scrollIndex -= 1
+                return True
+            if char == utils.Key.DOWN and self.scrollIndex < self.currentFieldInfo.position[0] - 7:
+                self.scrollIndex += 1
+                return True
         if not (0 <= index < len(self.fields)):
-            return
+            return True
 
         orig = self.data["focus"]
 
@@ -358,16 +368,39 @@ class TUI:
         sys.stdout.write(f"\x1b[{column + self.inFieldPos}C")
         sys.stdout.flush()
 
+    def changeInupt(self, diff=1, char: str | None = None):
+        h = self.currentFieldInfo.position[0]
+        while self.currentFieldInfo.position[0] == h:
+            if self.focusField(self.currentFieldIndex + diff, char):
+                return
+
     def handleInput(self, char: str):
         if char == utils.Key.UP:
-            return self.focusField(self.currentFieldIndex - 1)
-        elif char in (utils.Key.DOWN, "\r"):
-            return self.focusField(self.currentFieldIndex + 1)
+            self.changeInupt(-1, char)
+            return
+        elif char == utils.Key.DOWN:
+            self.changeInupt(1, char)
+            return
+        elif char == utils.Key.LEFT and self.inFieldPos <= 0:
+            self.focusField(self.currentFieldIndex - 1)
+            return
+
+        elif char == utils.Key.RIGHT and (
+            self.inFieldPos < 0
+            or self.currentFieldInfo.width <= 0
+            or self.inFieldPos == len(self.data[self.currentFieldInfo.name])
+        ):
+            self.focusField(self.currentFieldIndex + 1)
+            return
 
         fieldType = self.currentFieldInfo.kind
 
+        self.scroll(force=True)
+
         if fieldType in ("text", "number"):
             self.handleTextInput(char)
+        elif not char.isprintable():
+            return
         elif fieldType in ("radio", "checkbox"):
             self.handleSelectionInput()
         elif fieldType == "button":
@@ -445,7 +478,7 @@ class TUI:
 
         return True  # else: assume invalid
 
-    def scroll(self):
+    def scroll(self, force=False):
         size = shutil.get_terminal_size().lines
         cursorIndex = self.currentFieldInfo.position[0] - self.scrollIndex
         margin = 7
@@ -453,7 +486,7 @@ class TUI:
         if cursorIndex < margin:
             self.scrollIndex -= margin - cursorIndex
 
-        if cursorIndex >= size - margin:
+        if cursorIndex >= size - margin and (force or self.currentFieldIndex > 0):
             self.scrollIndex += cursorIndex - (size - margin - 1)
 
         self.scrollIndex = min(self.scrollIndex, len(self.lines) - size)

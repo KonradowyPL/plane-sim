@@ -212,7 +212,7 @@ class TUI:
 
         self.data["action"] = action
 
-        if self.button_callback and action != "submit":
+        if self.button_callback:
             self.button_callback(self, action, self.data)
 
     def handle_selection_input(self) -> None:

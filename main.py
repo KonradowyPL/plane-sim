@@ -12,6 +12,7 @@ HUB_SIZE = 10
 FIX_PRICE = 5
 BASE_FUEL_PRICE = 5
 FUEL_PER_KM = 2
+
 BANNER = "║                   {spacer}DESTYNACJA          {spacer}       PASAŻERÓW{spacer}        ZAPŁATA {spacer}ODLEGŁOŚĆ{spacer}║"
 
 
@@ -35,6 +36,7 @@ class Plane:
     money: float
     # airport index -> people, money
     passengers: dict[int, list[int]]
+    _hasBtn = False
 
     def __init__(self, x: int, y: int, angle: int, fuel: float, game, airport: Airport):
         self.x = x
@@ -49,6 +51,13 @@ class Plane:
         self.hullPrec = 67
         self.passengerCount = 0
         self.maxPassengers = 150
+        self.moveEvents = {
+            "fuel": 0,
+            "money": 0,
+            "dropoff": 0,
+            "take": 0,
+            "start": self.airport,
+        }
 
     def buttonCallback(self, c: tui.TUI, action: str, data):
         if action.startswith("take"):
@@ -66,6 +75,7 @@ class Plane:
             self.passengers[ap][1] += money
             self.passengerCount += passengers
             self.airport.passengers.pop(ap)
+            self.moveEvents["take"] += passengers
 
             c.update(self.generateTUI())
         elif action == "selAirport":
@@ -82,6 +92,7 @@ class Plane:
             self.fuel += liters
             data["fuel_l"] = data["fuel_cost"] = "0"
             c._triggerEditCallback("")
+            self.moveEvents["fuel"] += liters
 
     def land(self, apIndex):
         self.airport = self.game.airports[apIndex]
@@ -92,6 +103,12 @@ class Plane:
             )
             * FUEL_PER_KM
         )
+        self.moveEvents["fuel_use"] = fuelCost
+        self.moveEvents["distance"] = distance(
+            (self.airport.x, self.airport.y),
+            (self.x, self.y),
+        )
+
         self.fuel -= fuelCost
         if self.fuel < 0:
             print("zabrakło ci paliwa :(")
@@ -107,27 +124,68 @@ class Plane:
             num, money = self.passengers.pop(self.airport.index)
             self.passengerCount -= num
             self.money += money
+            self.moveEvents["dropoff"] += num
+            self.moveEvents["money"] += money
 
     def runStep(self):
+
         # ask user for destination
         data = self.displayTUI()
         if data is None:
             return
+
         # fuel cost
         newAirport = int(data["dest"])
+
         self.land(newAirport)
-        event = threading.Event()
-        self.game.renderer.animatePlayer(self.airport, event)
-        event.wait()
-        self.game.renderer.render()
+        self.summariseMove()
+        self.game.renderer.animatePlayer(self.airport)
+
+
+    def summariseMove(self):
+        data = self.moveEvents
+        string = [
+            "+{spacer:=}+",
+            f"║ RUCH #{self.game.moveNum}{{spacer}}║",
+        ]
+        if (data["take"]) > 0:
+            string.append(f"║ > Zabrano {(data['take'])} pasażerów{{spacer}}║")
+
+        if data["fuel"] > 0:
+            string.append(
+                f"║ > Kupiono {data['fuel']} L paliwa za {(data['fuel'] * data['start'].fuelPrice):.0f} PLN{{spacer}}║"
+            )
+
+        string.append(
+            f"║ > Wyleciano z lotniska {data['start'].name}{{spacer}}║",
+        )
+
+        string.append(
+            f"║ > Doleciano na lotnisko {self.airport.name}, używając {data['fuel_use']:.0f} L paliwa{{spacer}}║",
+        )
+
+        if data["dropoff"] > 0:
+            string.append(
+                f"║ > Wysadzono {(data['dropoff'])} pasażerów i zarobiono {data['money']} PLN {{spacer}}║"
+            )
+
+        self.moveEvents = {
+            "fuel": 0,
+            "money": 0,
+            "dropoff": 0,
+            "take": 0,
+            "start": self.airport,
+        }
+
+        self.game.previousMoves.extend(string)
 
     def editCallback(self, c: tui.TUI, action: str, data):
         data["fuelPrec"] = round(self.fuel / self.maxFuel * 100)
-        data["fuelBar"] = ("█" * round(self.fuel / self.maxFuel * 20)).rjust(20, "_")
-        data["hullBar"] = ("█" * round(self.hullPrec / 100 * 20)).rjust(20, "_")
+        data["fuelBar"] = ("█" * round(self.fuel / self.maxFuel * 20)).ljust(20, "_")
+        data["hullBar"] = ("█" * round(self.hullPrec / 100 * 20)).ljust(20, "_")
         data["passengerBar"] = (
             "█" * round(self.passengerCount / self.maxPassengers * 20)
-        ).rjust(20, "_")
+        ).ljust(20, "_")
         data["fixPrice"] = (100 - self.hullPrec) * FIX_PRICE
         if action == "fuel_l" and data["fuel_l"].isdecimal():
             data["fuel_cost"] = str(int(int(data["fuel_l"]) * self.airport.fuelPrice))
@@ -137,7 +195,7 @@ class Plane:
             line = c.hash["dest"]
             dest = int(data["dest"])
             line.update(
-                "║                   "
+                "#dest ║                   "
                 + self.displayAirport(
                     dest,
                     self.passengers.get(dest, [0])[0],
@@ -145,6 +203,13 @@ class Plane:
                 )
                 + "║"
             )
+            if not self._hasBtn:
+                line = c.hash["btn"]
+                line.update(
+                    "║{action:selAirport: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║"
+                )
+                self._hasBtn = True
+                c.update()
 
     def focusCallback(self, c: tui.TUI, previous: str):
         print(c.currentFieldInfo.name, previous, file=sys.stderr)
@@ -187,6 +252,7 @@ class Plane:
             c._triggerEditCallback(previous)
 
     def displayTUI(self):
+        self._hasBtn = False
         return tui.TUI(
             self.generateTUI(),
             {
@@ -211,9 +277,9 @@ class Plane:
             reverse=True,
         )
         return [
-            *[f"ząb zupa ząbowa {i}" for i in range(200)],
+            *self.game.previousMoves,
             "+{spacer:=}+",
-            "║{spacer}super misja - Lotnisko {player.airport.name:20}{spacer}║",
+            "║ Ruch #{player.game.moveNum:<3}{spacer}{player.game.missionName:>27} - Lotnisko {player.airport.name:20}{spacer}║",
             "+{spacer:=}+",
             "║{spacer}║",
             "║ PALIWO{spacer}PIENIĄDZE ║",
@@ -260,7 +326,7 @@ class Plane:
             "║{spacer}  AKTUALNY CEL LOTU: {spacer}║",
             "#dest ║{spacer}Brak wybranego lotniska{spacer}║",
             "║{spacer}║",
-            "║{action:selAirport: Zobacz Wszystkie lotniska }          {action:submit: WYLOT }{spacer}║",
+            "#btn ║{action:selAirport: Zobacz Wszystkie lotniska }{spacer}║",
             "+{spacer:=}+",
         ]
 
@@ -296,7 +362,7 @@ class Plane:
                 BANNER,
                 *[
                     f"║ {{dest:radio:{airport.index}}}               {self.displayAirport(airport,self.passengers.get(airport.index, [0])[0],self.passengers.get(airport.index, [0, 0])[1],)}║"
-                    for airport in airports
+                    for airport in airports[1:]
                 ],
                 "{action:submit:Potwiedź}",
             ],
@@ -313,6 +379,9 @@ class Game:
     player: Plane
     renderer: Renderer
     airports: list[Airport] = []
+    missionName = "zupa pomidorowa"
+    previousMoves = []
+    moveNum = 1
 
     def __init__(self, num: int, mapSize: int):
         self.num = num
@@ -334,6 +403,7 @@ class Game:
             sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
             while True:
                 self.player.runStep()
+                self.moveNum += 1
         except KeyboardInterrupt:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")

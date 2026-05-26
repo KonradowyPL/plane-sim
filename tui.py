@@ -285,18 +285,19 @@ class TUI:
         self.focusField(0)
         print("ZUPA POMIDOROWA",self.currentFieldInfo, file=sys.stderr)
 
-    def update(self, lines: list[str]):
-        # update existing lines
-        for index, line in enumerate(lines[: len(self.lines)]):
-            self.lines[index].update(line)
+    def update(self, lines: list[str] | None = None):
+        if lines is not None:
+            # update existing lines
+            for index, line in enumerate(lines[: len(self.lines)]):
+                self.lines[index].update(line)
 
-        # append extra lines
-        for line in lines[len(self.lines) :]:
-            self.lines.append(Line(line))
+            # append extra lines
+            for line in lines[len(self.lines) :]:
+                self.lines.append(Line(line))
 
-        # clear remaining old lines
-        for line in self.lines[len(lines) :]:
-            line.update("")
+            # clear remaining old lines
+            for line in self.lines[len(lines) :]:
+                line.update("")
 
         self.fields: list[FieldInfo] = [
             field
@@ -336,7 +337,7 @@ class TUI:
             if char == utils.Key.UP:
                 self.scrollIndex -= 1
                 return True
-            if char == utils.Key.DOWN and self.scrollIndex < self.currentFieldInfo.position[0] - 7:
+            if char == utils.Key.DOWN and self.scrollIndex < self.currentFieldInfo.position[0] - 20:
                 self.scrollIndex += 1
                 return True
         if not (0 <= index < len(self.fields)):

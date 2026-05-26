@@ -223,6 +223,8 @@ class Renderer:
 
         if event:
             event.set()
+        
+        self.render()
 
     @staticmethod
     def toVector(angle):

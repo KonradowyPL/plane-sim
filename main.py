@@ -42,7 +42,7 @@ class Plane:
         self.x = x
         self.y = y
         self.angle = angle
-        self.fuel = 1 * FUEL_PER_KM
+        self.fuel = 300 * FUEL_PER_KM
         self.maxFuel = 300 * FUEL_PER_KM
         self.game = game
         self.airport = airport
@@ -116,13 +116,13 @@ class Plane:
         )
 
         self.fuel -= fuelCost
-        self.hullPrec -= random.randint(0, self.game.wind)
+        self.hullPrec -= random.randint(1, self.game.wind * 4)
         if self.fuel < 0:
             return self.stop("Przegrałeś: Zabrakło ci paliwa")
 
         if self.hullPrec <= 0:
             return self.stop("Przegrałeś: Samolot ci się rozbił")
-        
+
         # update variables
         self.x = self.airport.x
         self.y = self.airport.y
@@ -137,16 +137,16 @@ class Plane:
             self.moveEvents["money"] += money
 
     def runStep(self):
-
         # ask user for destination
         data = self.displayTUI()
-        if data is None:
+        if data["dest"] is None:
             return
 
         # fuel cost
         newAirport = int(data["dest"])
 
         self.land(newAirport)
+        self.game.randomEvent()
         if self.game.running:
             self.summariseMove()
         self.game.renderer.animatePlayer(self.airport)
@@ -164,6 +164,9 @@ class Plane:
             string.append(
                 f"║ > Kupiono {data['fuel']} L paliwa za {(data['fuel'] * data['start'].fuelPrice):.0f} PLN{{spacer}}║"
             )
+
+        if data.get("event"):
+            string.append(f"║ > Losowe wydażenie: {data['event']}{{spacer}}║")
 
         string.append(
             f"║ > Wyleciano z lotniska {data['start'].name}{{spacer}}║",
@@ -404,6 +407,7 @@ class Game:
     previousMoves = []
     moveNum = 1
     running = True
+
     wind = 1
 
     def __init__(self, num: int, mapSize: int):
@@ -431,6 +435,31 @@ class Game:
         except KeyboardInterrupt:
             self.renderer.stop()
             sys.stdout.write("\x1b[?1049l\x1b8\x1b[u\x1b[0J")
+
+    def randomEvent(self):
+        if random.randint(0, 10) == 0:
+            self.player.moveEvents["event"] = (
+                "Większy wiatr: większa szansa na nie udane lądowanie, kadłub się szybciej zużywa!"
+            )
+            self.wind += random.randint(2, 4)
+        elif random.randint(0, 15) == 0:
+            self.player.moveEvents["event"] = (
+                "Kryzys paliwowy: Ktoś napadł na rafinerię paliwa, przez to jest ono droższe!"
+            )
+            for ap in self.airports:
+                ap.fuelPrice *= 1.2
+        elif random.randint(0, 15) == 0:
+            self.player.moveEvents["event"] = (
+                "Pandemia: wiele mniejszych kierunków zostało zamkniętych!"
+            )
+            for ap in self.airports:
+                for other, num in list(ap.passengers.items()):
+                    newNum = int(num * random.uniform(0.5, 0.7)) - random.randint(0, 20)
+
+                    if newNum < 0:
+                        del ap.passengers[other]
+                    else:
+                        ap.passengers[other] = newNum
 
     def generate(self, num: int, mapSize: int):
         def isValid(x, y, size=SATELITE_SIZE) -> bool:

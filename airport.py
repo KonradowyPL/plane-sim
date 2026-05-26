@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-
 import random
 
-# Lista popularnych polskich sylab
+
+# popular polish sylabes
 syllables = [
     "ba", "be", "bi", "bo", "bu",
     "ca", "ce", "ci", "co", "cu",

@@ -69,8 +69,10 @@ class Plane:
             c.update(self.generateTUI())
         elif action == "selAirport":
             data["dest"] = self.displayAirportList(data["dest"])
+            c.render(force=True)
             if data["dest"] is not None:
                 c._triggerEditCallback("dest")
+            print("wtf why aint it working", file=sys.stderr)
 
         elif action == "fuel_buy":
             liters = int(data["fuel_l"])
@@ -152,7 +154,9 @@ class Plane:
         elif c.currentFieldInfo.name.startswith("take_"):
             hover = c.currentFieldInfo.name.split("_", 1)[1]
             self.game.renderer.render(int(hover))
-        elif (previous or "").startswith("dest:") or (previous or "").startswith("take_"):
+        elif (previous or "").startswith("dest:") or (previous or "").startswith(
+            "take_"
+        ):
             self.game.renderer.render(None)
 
         # ensure fuel_cost and focus_l are within bounds and are ints
@@ -258,7 +262,7 @@ class Plane:
             "+{spacer:=}+",
         ]
 
-    def displayAirport(self, airport: Airport | int, passengers=None, rew=None):
+    def displayAirport(self, airport: Airport | int, passengers=None, rew=None) -> str:
         if isinstance(airport, int):
             airport = self.game.airports[airport]
 
@@ -270,33 +274,28 @@ class Plane:
             rew = reward(passengers, dst)
 
         return (
-            f"{{spacer}}{airport.name:20}{{spacer}}"
-            + (f"{passengers:4} os." if rew > 0 else "    BRAK")
-            + "{spacer}"
-            + (f"{rew:4} PLN" if rew > 0 else "    BRAK")
-            + f"{{spacer}}{dst:6.0f} km{{spacer}}"
+            f"{{spacer}}{{spacer}}{airport.name:20}{{spacer}}{{spacer}}"
+            + (f"{passengers:12} os.{{spacer}}{{spacer}}{rew:12} PLN" if rew > 0 else "{spacer}BRAK PASAŻERÓW DLA TEGO KIERUNKU{spacer}")
+            + f"{{spacer}}{{spacer}}{dst:6.0f} km{{spacer}}{{spacer}}"
         )
 
     def displayAirportList(self, dest=None):
-        # switch to alternate screen buffer, clear screen, move cursor to home
-        sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
-
+        print("displaying airport list", file=sys.stderr)
         airports = sorted(
             self.game.airports, key=lambda a: distance((a.x, a.y), (self.x, self.y))
         )
         data = tui.TUI(
             [
                 "Wszyskie lotniska:",
-                *[
-                    f"{{dest:radio:{airport.index}}} {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km)"
-                    for airport in airports
-                ],
+                # *[
+                #     f"{{dest:radio:{airport.index}}} {airport.name} ({int(distance((airport.x, airport.y), (self.x, self.y)))} km)"
+                #     for airport in airports
+                # ],
                 "{action:submit:Potwiedź}",
             ],
             {"dest": dest},
         ).display()
-        # switch to primarry buffer
-        sys.stdout.write("\x1b[?1049l")
+        print("exiting airport list", file=sys.stderr)
         return data["dest"]
 
 
@@ -325,6 +324,7 @@ class Game:
 
     def mainLoop(self):
         try:
+            sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
             while True:
                 self.player.runStep()
         except KeyboardInterrupt:

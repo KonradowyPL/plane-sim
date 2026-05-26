@@ -26,10 +26,10 @@ class FieldInfo:
 
 
 class Line(Formatter):
-    template = ""
 
     def __init__(self, template: str):
         super().__init__()
+        self.template = ""
         self.update(template)
 
     def get_value(self, key: str, args, kwargs):  # pyright:ignore
@@ -256,14 +256,6 @@ class TUI:
     focusCallback(self : TUI)
     """
 
-    lines: list[Line] = []
-    currentFieldIndex = 0
-    inFieldPos = 0
-    scrollIndex = 0
-    _prevScrollIndex = 0
-    inFullScreen = False
-    size = (0, 0)
-
     def __init__(
         self,
         lines: list[str],
@@ -280,13 +272,17 @@ class TUI:
             # prepopulate with colors used in formatting
             **utils.colors,
         }
-
+        self.lines = []
+        self.currentFieldIndex = 0
+        self.inFieldPos = 0
+        self.scrollIndex = 0
+        self._prevScrollIndex = 0
+        self.size = (0, 0)
         self.buttonCallback = buttonCallback
         self.editCallback = editCallback
         self.focusCallback = focusCallback
 
         self.update(lines)
-        self.cursorOrigin = utils.getCursorPos()
 
     def update(self, lines: list[str]):
         # update existing lines
@@ -313,8 +309,7 @@ class TUI:
         self._triggerEditCallback("")
 
     def display(self) -> dict:
-        self._saveCursor()
-        sys.stdout.write("\x1b[0J")
+        sys.stdout.write("\x1b[H\x1b[2J")
 
         self.render(force=True)
         self.putCursor()
@@ -322,19 +317,14 @@ class TUI:
         while self.data["action"] not in ("submit", "close"):
 
             char = utils.getChar()
-
-            self._restoreCursor()
+            
             self.handleInput(char)
             self.scroll()
             self.render()
             self.putCursor()
 
-        if self.inFullScreen:
-            # switch to primarry buffer
-            sys.stdout.write("\x1b[?1049l")
-
-        self._restoreCursor()
-        sys.stdout.write("\x1b[0J")
+        sys.stdout.write("\x1b[H\x1b[2J")
+        sys.stdout.flush()
 
         return self.data
 
@@ -360,7 +350,7 @@ class TUI:
     def putCursor(self):
         line, column = self.currentFieldInfo.position
         position = line - self.scrollIndex
-        self._restoreCursor()
+        sys.stdout.write("\x1b[H")
 
         if position > 0:
             sys.stdout.write(f"\x1b[{position}B")
@@ -470,22 +460,14 @@ class TUI:
         self.scrollIndex = max(self.scrollIndex, 0)
 
     def render(self, force: bool = False):
+        sys.stdout.write("\x1b[H")
+
         size = shutil.get_terminal_size()
         # did something change?
         if self.scrollIndex != self._prevScrollIndex or self.size != size:
             # force rendering everything
             force = True
             self.size = size
-
-            # should switch to full screen?
-            if (
-                size.lines - self.cursorOrigin[0] + 1 < len(self.lines)
-                and not self.inFullScreen
-            ):
-                # switch to alternate screen buffer, clear screen, move cursor to home
-                sys.stdout.write("\x1b[?1049h\x1b[H\x1b[2J")
-                self._saveCursor()
-                self.inFullScreen = True
 
         renderRange = self.lines[self.scrollIndex : self.scrollIndex + size.lines]
         output = "\n".join(line.display(self.data, force) for line in renderRange)
@@ -498,11 +480,3 @@ class TUI:
     def _triggerEditCallback(self, fieldName: str):
         if self.editCallback:
             self.editCallback(self, fieldName, self.data)
-
-    @staticmethod
-    def _saveCursor():
-        sys.stdout.write("\x1b7\x1b[u")
-
-    @staticmethod
-    def _restoreCursor():
-        sys.stdout.write("\x1b8\x1b[u")
